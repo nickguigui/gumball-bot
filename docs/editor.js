@@ -453,11 +453,34 @@ $('#send').onclick = async () => {
     }
     say(st.kind === 'video' ? 'Montando a figurinha animada… (uns 10 segundos)' : 'Montando a figurinha…');
     const r = await apiJson('/api/fig/criar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(opts) });
+    if (r.publico) { await mostrarPublico(r); say(`✓ Pronto! Sua figurinha${r.comSom ? ' com som' : ''} está logo abaixo.`, 'ok'); btn.disabled = false; return; }
     const pk = r.pacote ? (r.pacote.erro ? ` Não entrou no pacote: ${r.pacote.erro}` : ` E entrou no pacote "${r.pacote.nome}" (${r.pacote.n}/30).`) : '';
     say(`✓ Pronto! A figurinha${r.comSom ? ' com som' : ''} chegou ${meta.chat && meta.chat !== 'conversa privada' ? `no grupo "${meta.chat}"` : 'no WhatsApp'}.${pk}`, 'ok');
   } catch (e) { say(e.message || 'Deu erro. Tente de novo.', 'err'); }
   btn.disabled = false;
 };
+
+// ---------- modo publico ("Criar figurinha" do site, sem WhatsApp) ----------
+let pubBlobs = {};
+async function mostrarPublico(r) {
+  pubBlobs = {}; for (const f of r.arquivos) pubBlobs[f] = await blobOf(f).catch(() => null);
+  $('#pub-out').hidden = false; $('#pub-img').src = URL.createObjectURL(pubBlobs['saida.webp']);
+  const v = pubBlobs['saida.mp4']; $('#pub-vid').hidden = !v || !r.comSom; $('#pub-mp4').hidden = !v; if (v) $('#pub-vid').src = URL.createObjectURL(v);
+  $('#pub-form').hidden = !!meta.publicada; $('#pub-out').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+$('#pub-webp').onclick = () => baixar(pubBlobs['saida.webp'], 'figurinha.webp');
+$('#pub-mp4').onclick = () => baixar(pubBlobs['saida.mp4'], 'figurinha.mp4');
+$('#pub-form').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, b = f.querySelector('button'), m = $('#pub-msg'); b.disabled = true; m.textContent = 'Enviando para a galeria…'; m.className = 'send-msg';
+  try {
+    const r = await apiJson('/api/publico/publicar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: f.nome.value, autor: f.autor.value, cat: f.cat.value }) });
+    let l = []; try { l = JSON.parse(localStorage.getItem('gb-minhas')) || []; } catch {}
+    if (!l.some(x => x.codigo === r.codigo)) l.unshift({ codigo: r.codigo, nome: f.nome.value, em: Date.now() });
+    try { localStorage.setItem('gb-minhas', JSON.stringify(l.slice(0, 50))); } catch {}
+    meta.publicada = r.codigo;
+    m.className = 'send-msg ok'; m.innerHTML = `✓ Enviada! Código de acompanhamento: <b>${r.codigo}</b>. <a href="index.html#figurinhas/minhas">Ver em Minhas figurinhas</a>`;
+  } catch (err) { m.className = 'send-msg err'; m.textContent = err.message; b.disabled = false; }
+});
 
 // ---------- figurinha pronta desmontada (/abrirfig) ----------
 async function blobOf(arquivo) { const r = await api('/api/fig/midia' + (arquivo ? `?arquivo=${arquivo}` : '')); if (!r.ok) throw new Error('Não consegui baixar esse arquivo.'); return r.blob(); }
@@ -509,7 +532,8 @@ function showMsg(text, loading, error) {
   if (!/^[A-Za-z0-9_-]{20,40}$/.test(TOKEN)) return showMsg('Abra este editor pelo link que o bot manda quando você usa <b>/editarfig</b> no WhatsApp.', false, true);
   try {
     meta = await apiJson('/api/fig');
-    $('#ed-chat').textContent = meta.chat ? `A figurinha vai para: ${meta.chat === 'conversa privada' ? 'a conversa onde você pediu' : `"${meta.chat}"`}` : '';
+    $('#ed-chat').textContent = meta.publico ? 'Criar figurinha: grátis e sem cadastro. No fim você baixa e pode publicar na galeria.' : meta.chat ? `A figurinha vai para: ${meta.chat === 'conversa privada' ? 'a conversa onde você pediu' : `"${meta.chat}"`}` : '';
+    if (meta.publico) { $('#send').lastChild.textContent = 'Criar figurinha'; $('#send .ms').textContent = 'auto_awesome'; }
     if (meta.pacote) $('#pack').value = meta.pacote; if (meta.autor) $('#author').value = meta.autor;
     if (meta.pacoteAberto) { $('#no-pacote').hidden = false; $('#no-pacote-txt').textContent = `Também colocar no pacote "${meta.pacoteAberto.nome}" (${meta.pacoteAberto.qtd}/30)`; }
     if (meta.figurinha) await showPecas(); else $('#pick-title').hidden = true;

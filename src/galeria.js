@@ -91,21 +91,45 @@ export function galeria(reg, saveReg) {
     // denuncia: 3 pessoas diferentes escondem o pacote ate o dono da plataforma olhar
     denunciar: (id, quem, motivo) => serial(async () => {
       await prepare();
-      if (!fs.existsSync(path.join(WT, 'p', id))) throw new Error('Não achei esse pacote.');
+      if (!fs.existsSync(path.join(WT, 'p', id)) && !fs.existsSync(path.join(WT, 'f', id))) throw new Error('Não achei esse pacote.');
       const d = (reg.denuncias[id] = reg.denuncias[id] || { quem: [], motivos: [] });
       const h = crypto.createHash('sha256').update(quem).digest('hex').slice(0, 16);
       if (d.quem.includes(h)) return { ja: true, total: d.quem.length };
       d.quem.push(h); d.motivos.push(String(motivo || '').slice(0, 200)); saveReg();
       let oculto = false;
       if (d.quem.length >= 3) {
-        const idx = readIndex(); const e = idx.pacotes.find(p => p.id === id);
+        const idx = readIndex(); const e = idx.pacotes.find(p => p.id === id) || (idx.avulsas || []).find(p => p.id === id);
         if (e && !e.oculto) { e.oculto = true; fs.writeFileSync(path.join(WT, 'index.json'), JSON.stringify(idx)); await commit(`galeria: esconde ${id} (denúncias)`); oculto = true; }
       }
       return { total: d.quem.length, oculto, nome: reg.galeria[id]?.nome || id };
     }),
+    // figurinha avulsa aprovada (criada no site por qualquer pessoa)
+    avulsaPublicar: info => serial(async () => {
+      await prepare();
+      let id; do id = crypto.randomBytes(6).toString('base64url').replace(/[-_]/g, '').slice(0, 7).toLowerCase(); while (id.length < 7 || fs.existsSync(path.join(WT, 'f', id)));
+      const dest = path.join(WT, 'f', id); fs.mkdirSync(dest, { recursive: true });
+      for (const f of ['fig.webp', 'som.ogg', 'video.mp4']) if (fs.existsSync(path.join(info.dir, f))) fs.copyFileSync(path.join(info.dir, f), path.join(dest, f));
+      const e = { id, nome: String(info.nome).slice(0, 40), autor: String(info.autor || '').slice(0, 30), cat: info.cat || 'outras', som: fs.existsSync(path.join(dest, 'som.ogg')), mp4: fs.existsSync(path.join(dest, 'video.mp4')), dur: +info.dur || 0, em: Date.now() };
+      const idx = readIndex(); idx.avulsas = [e, ...(idx.avulsas || [])].slice(0, 5000); fs.writeFileSync(path.join(WT, 'index.json'), JSON.stringify(idx));
+      await commit(`galeria: figurinha ${e.nome}`);
+      return e;
+    }),
+    avulsaApagar: (phone, id) => serial(async () => {
+      if (phone !== DONO) throw new Error('Só o dono do Gumball pode apagar figurinhas da galeria.');
+      await prepare(); if (!fs.existsSync(path.join(WT, 'f', id))) throw new Error('Não achei essa figurinha.');
+      fs.rmSync(path.join(WT, 'f', id), { recursive: true, force: true });
+      const idx = readIndex(); idx.avulsas = (idx.avulsas || []).filter(x => x.id !== id); fs.writeFileSync(path.join(WT, 'index.json'), JSON.stringify(idx));
+      await commit(`galeria: apaga figurinha ${id}`); delete reg.denuncias[id]; saveReg(); return { id };
+    }),
+    avulsaLer: id => serial(async () => {
+      await prepare(); const dir = path.join(WT, 'f', id);
+      if (!fs.existsSync(path.join(dir, 'fig.webp'))) await git(['pull', '-q', '--rebase', 'origin', BRANCH]).catch(() => {});
+      if (!fs.existsSync(path.join(dir, 'fig.webp'))) throw new Error('Não achei essa figurinha. Confira o código na galeria do site.');
+      return { dir, info: (readIndex().avulsas || []).find(x => x.id === id) || { id, nome: 'Figurinha' } };
+    }),
     reexibir: (phone, id) => serial(async () => {
       if (phone !== DONO) throw new Error('Só o dono do Gumball pode fazer isso.');
-      await prepare(); const idx = readIndex(); const e = idx.pacotes.find(p => p.id === id); if (!e) throw new Error('Não achei esse pacote.');
+      await prepare(); const idx = readIndex(); const e = idx.pacotes.find(p => p.id === id) || (idx.avulsas || []).find(p => p.id === id); if (!e) throw new Error('Não achei esse pacote.');
       delete e.oculto; fs.writeFileSync(path.join(WT, 'index.json'), JSON.stringify(idx)); delete reg.denuncias[id]; saveReg();
       await commit(`galeria: mostra ${id}`); return { id };
     }),

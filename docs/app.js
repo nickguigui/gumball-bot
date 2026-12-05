@@ -118,7 +118,8 @@ async function api(path, opts = {}) {
   if (!r.ok) throw new Error(j.erro || `Erro ${r.status}`);
   return j;
 }
-window.gumballApi = (...a) => api(...a); // usado pela galeria (denuncias)
+window.gumballApi = (...a) => api(...a);
+window.gumballBase = () => apiBase(); // usado pela galeria (denuncias)
 const view = id => ['cx-numero', 'cx-parear', 'cx-entrar', 'painel', 'pn-grupo', 'pn-promos'].forEach(v => { $('#' + v).hidden = v !== id; });
 window.gumballView = view; // usado pela tela de promocoes
 const showErr = (el, msg) => { $(el).textContent = msg; $(el).hidden = !msg; };

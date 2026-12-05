@@ -105,7 +105,7 @@ $('#gp-denunciar').addEventListener('click', async () => {
   try { await window.gumballApi('/api/galeria/denunciar', { method: 'POST', body: { id: atual.id, motivo } }); dica('Obrigado. A denúncia foi enviada para o dono do Gumball.'); }
   catch (e) { dica(esc(e.message || 'Não consegui enviar a denúncia agora.')); }
 });
-$('#gal-voltar').addEventListener('click', () => { location.hash = 'figurinhas'; });
+$('#gal-voltar').addEventListener('click', () => { location.hash = 'figurinhas/pacotes'; });
 
 window.galeriaRota = sub => {
   if (tocando) { tocando.pause(); tocando = null; }

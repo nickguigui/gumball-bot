@@ -60,10 +60,10 @@ export async function makeSticker(sock, t, o = {}) {
   try {
     const pack = String(o.pacote || meta.pack || config.botName).slice(0, 60), author = String(o.autor || meta.author || config.ownerName).slice(0, 60);
     const overlay = upload(d, 'overlay');
-    let webp, secs = 0, kind = o.tipo === 'video' ? 'video' : 'image';
+    let webp, secs = 0, kind = o.tipo === 'video' ? 'video' : 'image', mp4Video = null, mp4Img = null;
     if (kind === 'image') {
       // o site ja manda a imagem pronta (foto + desenho, 512x512, com zoom/filtros aplicados)
-      const img = upload(d, 'final'); if (!img) throw new Error('A imagem não chegou. Tente de novo.');
+      const img = upload(d, 'final'); if (!img) throw new Error('A imagem não chegou. Tente de novo.'); mp4Img = img;
       webp = await sharp(img).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 92, effort: 5 }).toBuffer();
       if (webp.length > 95_000) webp = await sharp(webp).webp({ quality: 78, effort: 6 }).toBuffer();
     } else {
@@ -84,7 +84,7 @@ export async function makeSticker(sock, t, o = {}) {
         let fc = `color=c=${bg}:s=512x512:r=${fps}:d=${dur},format=rgba[bg];[0:v]fps=${fps},${place},format=rgba[v];[bg][v]overlay=${pos}:shortest=1:format=auto[b]`;
         if (overlay) { inputs.push('-i', overlay); fc += ';[1:v]format=rgba,scale=512:512[o];[b][o]overlay=0:0:format=auto[out]'; } else fc += ';[b]null[out]';
         await ff([...inputs, '-filter_complex', fc, '-map', '[out]', '-an', '-loop', '0', '-vcodec', 'libwebp', '-lossless', '0', '-q:v', String(q), '-compression_level', '6', '-preset', 'picture', '-t', String(dur), out]);
-        webp = fs.readFileSync(out);
+        webp = fs.readFileSync(out); mp4Video = { inputs, fc, dur };
         if (webp.length <= 490_000) break;
       }
     }
@@ -103,6 +103,21 @@ export async function makeSticker(sock, t, o = {}) {
       const a = upload(d, 'audio'); if (!a) throw new Error('O áudio não chegou. Tente de novo.');
       const dur = kind === 'video' ? secs : num(o.somDuracao, 1, 30, 10);
       ogg = await sound(a, num(o.somInicio, 0, 36000, 0), dur, work); secs = dur;
+    }
+    if (meta.publico) { // criador publico do site: guarda os arquivos para baixar/publicar
+      for (const f of ['saida.webp', 'saida.ogg', 'saida.mp4']) fs.rmSync(path.join(d, f), { force: true });
+      fs.writeFileSync(path.join(d, 'saida.webp'), webp);
+      if (ogg) fs.writeFileSync(path.join(d, 'saida.ogg'), ogg);
+      const dur = secs || 5, a = ogg ? ['-i', path.join(d, 'saida.ogg')] : [], mapA = ogg ? ['-map', `${mp4Video ? 1 + (upload(d, 'overlay') ? 1 : 0) : 1}:a`, '-c:a', 'aac', '-b:a', '64k'] : [];
+      const enc = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-t', String(dur)];
+      try {
+        if (mp4Video) await ff([...mp4Video.inputs, ...a, '-filter_complex', mp4Video.fc.replace(/color=c=[^:]+:/, 'color=c=white:') + ';[out]format=yuv420p[mv]', '-map', '[mv]', ...mapA, ...enc, path.join(d, 'saida.mp4')]);
+        else await ff(['-loop', '1', '-t', String(dur), '-i', mp4Img, ...a, '-filter_complex', 'color=c=white:s=512x512:d=' + dur + '[bg];[0:v]scale=512:512:force_original_aspect_ratio=decrease[v];[bg][v]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p[mv]', '-map', '[mv]', ...mapA, ...enc, path.join(d, 'saida.mp4')]);
+      } catch (e) { console.error('[editor] mp4:', e.message); }
+      const arquivos = ['saida.webp', 'saida.ogg', 'saida.mp4'].filter(f => fs.existsSync(path.join(d, f)));
+      meta.made++; meta.dur = Math.round(dur * 10) / 10; meta.files = [...new Set([...(meta.files || []), ...arquivos])];
+      fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify(meta));
+      return { ok: true, publico: true, comSom: !!ogg, tamanho: webp.length, arquivos, dur: meta.dur };
     }
     if (ogg) await attachSound(sock, webp, ogg, secs);
     if (o.noPacote) { // tambem vai para o pacote aberto da galeria (/novopacote)

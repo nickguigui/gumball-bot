@@ -1,0 +1,11 @@
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import sharp from 'sharp';
+process.env.EDITOR_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'edp-'));
+const E = await import('../src/lib/editor.js');
+const [video, foto] = process.argv.slice(2);
+const mk = () => { const t = E.createToken({ jid: null }); const d = E.tokenDir(t); const m = JSON.parse(fs.readFileSync(path.join(d, 'meta.json'))); m.publico = true; fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify(m)); return [t, d]; };
+const sock = { sendMessage: async () => { throw new Error('nao devia mandar'); } };
+let [t, d] = mk(); fs.copyFileSync(video, path.join(d, 'video.mp4'));
+console.log('video', JSON.stringify(await E.makeSticker(sock, t, { tipo: 'video', inicio: 0, duracao: 4, som: 'video' })), fs.readdirSync(d).filter(f => f.startsWith('saida')).map(f => f + ':' + fs.statSync(path.join(d, f)).size).join(' '));
+[t, d] = mk(); fs.writeFileSync(path.join(d, 'final.png'), await sharp(foto).resize(512, 512).png().toBuffer());
+console.log('foto', JSON.stringify(await E.makeSticker(sock, t, { tipo: 'image', som: 'nenhum' })), fs.readdirSync(d).filter(f => f.startsWith('saida')).join(' '));
+process.exit(0);

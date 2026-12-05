@@ -116,3 +116,11 @@ details.panel[open] summary{margin-bottom:12px}
 .pc-info audio{width:100%;margin-top:12px}
 .pick-title{margin:24px 0 0;font-size:16px;font-weight:800}
 .no-pacote{padding:12px 0 0;font-weight:700;font-size:14px}
+
+/* modo publico: resultado para baixar e publicar */
+.pub-out { margin-top: 16px; padding: 16px; border-radius: 24px; background: var(--surface-c-low); display: grid; gap: 12px; }
+.pub-prev { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.pub-prev img, .pub-prev video { width: 200px; height: 200px; object-fit: contain; border-radius: 16px; background: repeating-conic-gradient(var(--surface-c) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.pub-acoes { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+#pub-form { display: grid; gap: 10px; }
+#pub-form h3 { margin: 4px 0 0; }

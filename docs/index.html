@@ -17,7 +17,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gumball">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=20261128">
+<link rel="stylesheet" href="style.css?v=20261205">
 </head>
 <body>
 <header class="top" id="top">
@@ -77,12 +77,39 @@
 <section id="tab-figurinhas" class="tab" hidden>
   <div id="gal-lista">
     <h2 class="section-title" style="margin-top:16px">Figurinhas</h2>
-    <p class="section-sub">Pacotes feitos por quem usa o Gumball. Baixe, mande pro seu WhatsApp ou adicione pelo app. Para publicar o seu, mande <code>/novopacote Nome</code> no WhatsApp.</p>
+    <p class="section-sub">Figurinhas com som feitas por quem usa o Gumball. Crie a sua de graça, sem cadastro: escolha um vídeo, marque o trecho e pronto.</p>
+    <div class="fa-topo">
+      <button class="btn filled large" id="fa-criar"><span class="ms">auto_awesome</span>Criar figurinha</button>
+      <button class="btn tonal large" id="fa-minhas"><span class="ms">history</span>Minhas figurinhas</button>
+    </div>
     <div class="gal-app">
       <a class="btn filled" id="baixar-apk" href="https://github.com/nickguigui/gumball-bot/releases/latest/download/gumball-figurinhas.apk" hidden><span class="ms">android</span>Baixar o app Android</a>
       <button class="btn tonal" id="instalar" hidden><span class="ms">install_mobile</span>Instalar o app</button>
       <p class="gal-dica" id="instalar-ios" hidden>No iPhone: toque em <span class="ms" style="vertical-align:-5px">ios_share</span> <b>Compartilhar</b> e depois em <b>Adicionar à Tela de Início</b>.</p>
     </div>
+    <div class="seg" id="gal-modo" role="radiogroup" aria-label="O que ver">
+      <label><input type="radio" name="gmodo" value="figs" checked>🎞️ Figurinhas</label>
+      <label><input type="radio" name="gmodo" value="pacotes">📦 Pacotes</label>
+      <label><input type="radio" name="gmodo" value="minhas">🕒 Minhas</label>
+    </div>
+    <div id="fa-sec">
+      <div class="gal-bar">
+        <label class="search"><span class="ms">search</span><input id="fa-busca" placeholder="Buscar figurinha"></label>
+        <label class="field fa-ordem"><select id="fa-ordem"><option value="recentes">Recentes</option><option value="alta">🔥 Em alta (48h)</option><option value="curtidas">❤️ Mais curtidas</option><option value="vistas">👁️ Mais vistas</option><option value="favoritos">⭐ Minhas curtidas</option></select><span>Ordenar por</span></label>
+        <label class="row-sw fa-som-sw"><span>🔊 Só com som</span><input type="checkbox" class="switch" id="fa-som"></label>
+      </div>
+      <div class="chips fa-cats" id="fa-cats"></div>
+      <div id="fa-grid" class="fa-grid"><p class="muted">Carregando figurinhas…</p></div>
+      <div class="actions" style="justify-content:center;margin-top:12px"><button class="btn tonal" id="fa-mais" hidden>Carregar mais figurinhas</button></div>
+    </div>
+    <div id="fm-sec" hidden>
+      <h3 class="painel-sec">Minhas figurinhas</h3>
+      <p class="muted small">As figurinhas que você criou neste aparelho e o andamento da aprovação. Guarde o código para ver em outro aparelho. Respostas ficam aqui por 7 dias.</p>
+      <ul class="opcoes fm-lista" id="fm-lista"></ul>
+      <form id="fm-codigo" class="row" style="margin-top:12px"><label class="field"><input name="codigo" placeholder=" " maxlength="8" autocomplete="off"><span>Tem um código de acompanhamento?</span></label><button class="btn tonal" type="submit"><span class="ms">search</span>Ver</button></form>
+    </div>
+    <div id="gal-pacotes-lista" hidden>
+    <p class="muted small">Pacotes feitos por quem usa o Gumball. Para publicar o seu, mande <code>/novopacote Nome</code> no WhatsApp.</p>
     <div class="gal-bar">
       <label class="search"><span class="ms">search</span><input id="gal-busca" placeholder="Procurar pacote"></label>
       <div class="seg" id="gal-filtro">
@@ -93,7 +120,9 @@
       </div>
     </div>
     <div id="gal-grid" class="gal-grid"><p class="muted">Carregando pacotes…</p></div>
+    </div>
   </div>
+  <dialog id="fa-dialog" class="fa-dialog"><button class="btn text fa-d-fechar" aria-label="Fechar"><span class="ms">close</span></button><div class="fa-d-corpo"></div></dialog>
   <div id="gal-pacote" hidden>
     <button class="btn text" id="gal-voltar"><span class="ms">arrow_back</span>Todos os pacotes</button>
     <div class="gal-head">
@@ -512,8 +541,9 @@
   <p>Feito por Nick. Gostou? <a href="https://livepix.gg/nickguigui" target="_blank" rel="noopener">Apoie no LivePix com o valor que quiser</a>.</p>
   <p class="small">Projeto independente, sem ligação com o WhatsApp ou a Meta.</p>
 </footer>
-<script src="app.js?v=20261128" type="module"></script>
-<script src="galeria.js?v=20261128" type="module"></script>
-<script src="promos.js?v=20261128" type="module"></script>
+<script src="app.js?v=20261205" type="module"></script>
+<script src="galeria.js?v=20261205" type="module"></script>
+<script src="promos.js?v=20261205" type="module"></script>
+<script src="avulsas.js?v=20261205" type="module"></script>
 </body>
 </html>

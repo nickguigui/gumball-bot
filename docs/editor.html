@@ -18,8 +18,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gumball">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=20261128">
-<link rel="stylesheet" href="editor.css?v=20261128">
+<link rel="stylesheet" href="style.css?v=20261205">
+<link rel="stylesheet" href="editor.css?v=20261205">
 </head>
 <body>
 <header class="top" id="top">
@@ -198,10 +198,23 @@
         <button class="btn text" id="restart"><span class="ms">restart_alt</span>Começar outra</button>
         <p id="send-msg" class="send-msg" role="status" aria-live="polite"></p>
       </div>
+      <div id="pub-out" class="pub-out" hidden>
+        <div class="pub-prev"><img id="pub-img" alt="Sua figurinha"><video id="pub-vid" controls playsinline loop hidden></video></div>
+        <div class="pub-acoes"><button class="btn tonal" id="pub-webp"><span class="ms">download</span>Baixar figurinha</button><button class="btn tonal" id="pub-mp4" hidden><span class="ms">movie</span>Baixar MP4 com som</button></div>
+        <form id="pub-form">
+          <h3>Publicar na galeria</h3>
+          <p class="muted small">Ela aparece em "Figurinhas" depois que o dono do Gumball aprovar. Você acompanha em "Minhas figurinhas".</p>
+          <label class="field"><input name="nome" placeholder=" " maxlength="40" required><span>Nome da figurinha</span></label>
+          <label class="field"><input name="autor" placeholder=" " maxlength="30"><span>Seu nome ou apelido (opcional)</span></label>
+          <label class="field"><select name="cat"><option value="engracadas">😂 Engraçadas</option><option value="reacoes">😮 Reações</option><option value="bomdia">☀️ Bom dia e boa noite</option><option value="amor">❤️ Amor</option><option value="futebol">⚽ Futebol</option><option value="musica">🎵 Música</option><option value="animais">🐶 Animais</option><option value="outras">✨ Outras</option></select><span>Categoria</span></label>
+          <button class="btn filled" type="submit"><span class="ms">public</span>Publicar na galeria</button>
+          <p id="pub-msg" class="send-msg" role="status" aria-live="polite"></p>
+        </form>
+      </div>
     </div>
   </section>
 </main>
 <audio id="aud" preload="auto" hidden></audio>
-<script src="editor.js?v=20261128" type="module"></script>
+<script src="editor.js?v=20261205" type="module"></script>
 </body>
 </html>

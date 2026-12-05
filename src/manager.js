@@ -83,6 +83,7 @@ function start(phone, { pairing = false } = {}) {
     // pedidos do bot para o servidor (galeria): responde com manager-reply
     if (msg.type === 'manager') {
       const ops = { 'galeria-publicar': () => G.publicar(phone, msg.dir), 'galeria-ler': () => G.ler(String(msg.idPacote || '')), 'galeria-meus': async () => G.meus(phone), 'galeria-apagar': () => G.apagar(phone, String(msg.idPacote || '')), 'galeria-reexibir': () => G.reexibir(phone, String(msg.idPacote || '')) };
+      Object.assign(ops, opsAvulsas(phone, msg));
       const fn = ops[msg.op];
       Promise.resolve(fn ? fn() : Promise.reject(new Error('Pedido desconhecido.')))
         .then(data => p.child.send({ type: 'manager-reply', id: msg.id, data }), e => p.child.send({ type: 'manager-reply', id: msg.id, erro: e.message || 'Deu erro no servidor.' }));
@@ -158,6 +159,44 @@ async function promoAsk(req, msg, ms = 30_000) {
   return r.erro ? [400, r] : [200, r];
 }
 const ip = req =>(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+
+// ---------- Figurinhas avulsas: qualquer pessoa cria no site (sem conectar o bot); o dono aprova ----------
+const PEND = path.join(path.dirname(ROOT), 'galeria-pendentes');
+const CATS = ['engracadas', 'reacoes', 'bomdia', 'amor', 'futebol', 'musica', 'animais', 'outras'];
+const CAT_NOME = { engracadas: '😂 Engraçadas', reacoes: '😮 Reações', bomdia: '☀️ Bom dia e boa noite', amor: '❤️ Amor', futebol: '⚽ Futebol', musica: '🎵 Música', animais: '🐶 Animais', outras: '✨ Outras' };
+const hashIp = req => crypto.createHash('sha256').update(ip(req) + (process.env.STATE_KEY || 'gb')).digest('hex').slice(0, 16);
+const procPublico = () => { const on = ph => procs.get(ph)?.state === 'connected'; return G.DONO && on(G.DONO) ? G.DONO : [...procs.keys()].find(on) || null; };
+const pendInfo = c => { try { return JSON.parse(fs.readFileSync(path.join(PEND, c, 'info.json'), 'utf8')); } catch { return null; } };
+const pendSave = (c, i) => fs.writeFileSync(path.join(PEND, c, 'info.json'), JSON.stringify(i));
+const pendentes = () => { try { return fs.readdirSync(PEND).map(c => ({ c, i: pendInfo(c) })).filter(x => x.i?.status === 'pendente').sort((a, b) => a.i.em - b.i.em); } catch { return []; } };
+const pendMidia = c => { for (const f of ['fig.webp', 'som.ogg', 'video.mp4']) fs.rmSync(path.join(PEND, c, f), { force: true }); };
+setInterval(() => { // respostas ficam 7 dias (para a pessoa ver o resultado); pendentes esquecidas, 15
+  try { for (const c of fs.readdirSync(PEND)) { const i = pendInfo(c); if (!i || Date.now() - (i.fim || i.em) > (i.status === 'pendente' ? 15 : 7) * 86400_000) fs.rmSync(path.join(PEND, c), { recursive: true, force: true }); } } catch {}
+}, 3600_000).unref();
+const codigoPend = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function opsAvulsas(phone, msg) {
+  const soDono = () => { if (phone !== G.DONO) throw new Error('Só o dono do Gumball aprova figurinhas da galeria.'); };
+  const pend = () => { const c = codigoPend(msg.codigo); const i = pendInfo(c); if (!i || i.status !== 'pendente') throw new Error('Não achei essa figurinha pendente. Veja a lista com /pendentes.'); return [c, i]; };
+  return {
+    'avulsa-ler': () => G.avulsaLer(String(msg.idFig || '').toLowerCase().replace(/[^a-z0-9]/g, '')),
+    'avulsa-pendentes': async () => { soDono(); return pendentes().slice(0, 10).map(({ c, i }) => ({ codigo: c, nome: i.nome, autor: i.autor, cat: CAT_NOME[i.cat] || i.cat, som: i.som, dur: i.dur, dir: path.join(PEND, c) })); },
+    'avulsa-aprovar': async () => {
+      soDono(); const [c, i] = pend();
+      const e = await G.avulsaPublicar({ dir: path.join(PEND, c), nome: i.nome, autor: i.autor, cat: i.cat, dur: i.dur });
+      Object.assign(i, { status: 'aprovada', id: e.id, fim: Date.now() }); pendSave(c, i); pendMidia(c); return e;
+    },
+    'avulsa-recusar': async () => {
+      soDono(); const [c, i] = pend();
+      Object.assign(i, { status: 'recusada', motivo: String(msg.motivo || '').trim().slice(0, 140) || 'Não segue as regras da galeria.', fim: Date.now() }); pendSave(c, i); pendMidia(c); return { codigo: c, nome: i.nome, motivo: i.motivo };
+    },
+    'avulsa-apagar': () => G.avulsaApagar(phone, String(msg.idFig || '').toLowerCase().replace(/[^a-z0-9]/g, '')),
+  };
+}
+// curtidas e visualizacoes (contagem no registro do servidor; quem curtiu fica so na memoria)
+reg.figStats = reg.figStats || {};
+const jaViu = new Set(), curtiu = new Set();
+let saveT = null; const saveRegSoon = () => { clearTimeout(saveT); saveT = setTimeout(saveReg, 8000); };
+const statDe = id => { if (!/^[a-z0-9]{7}$/.test(id || '')) return null; if (!reg.figStats[id] && Object.keys(reg.figStats).length > 20000) return null; return (reg.figStats[id] ||= { v: 0, c: 0, h: {} }); };
 // IA gratis (Pollinations) pelo servidor: do navegador ela pede Turnstile. Limite por IP para nao virar proxy aberto.
 const iaUso = new Map();
 function iaLimite(req, max = 15) {
@@ -299,7 +338,7 @@ const routes = {
   'GET /api/fig': async (req, url) => {
     const m = figMeta(url); if (!m) return [410, { erro: 'Esse link expirou ou o bot reiniciou. Mande /editarfig de novo no WhatsApp.' }];
     const p = procs.get(m.phone);
-    return [200, { chat: m.chatName, expira: m.exp, base: m.base?.kind || null, pacote: m.pack, autor: m.author, feitas: m.made, online: p?.state === 'connected', figurinha: m.figurinha || null, arquivos: m.files || [], modo: m.modo || null, mudo: !!m.mudo, pacoteAberto: (() => { try { const d = JSON.parse(fs.readFileSync(path.join(path.dirname(EDITOR_DIR), 'gumball-rascunho', m.phone, 'rascunho.json'), 'utf8')); return d.exp > Date.now() ? { nome: d.nome, qtd: d.figs.length, animado: d.animado } : null; } catch { return null; } })() }];
+    return [200, { chat: m.chatName, expira: m.exp, base: m.base?.kind || null, pacote: m.pack, autor: m.author, feitas: m.made, online: p?.state === 'connected', figurinha: m.figurinha || null, arquivos: m.files || [], modo: m.modo || null, mudo: !!m.mudo, publico: !!m.publico, publicada: m.publicada || null, pacoteAberto: (() => { try { const d = JSON.parse(fs.readFileSync(path.join(path.dirname(EDITOR_DIR), 'gumball-rascunho', m.phone, 'rascunho.json'), 'utf8')); return d.exp > Date.now() ? { nome: d.nome, qtd: d.figs.length, animado: d.animado } : null; } catch { return null; } })() }];
   },
   'GET /api/fig/midia': async (req, url) => {
     const m = figMeta(url); if (!m) return [404, { erro: 'Sem mídia.' }];
@@ -307,7 +346,7 @@ const routes = {
     const nome = url.searchParams.get('arquivo');
     if (nome) {
       if (!(m.files || []).includes(nome)) return [404, { erro: 'Esse arquivo não existe.' }];
-      const tipo = { webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg' }[nome.split('.').pop()] || 'application/octet-stream';
+      const tipo = { webp: 'image/webp', ogg: 'audio/ogg', mp3: 'audio/mpeg', mp4: 'video/mp4' }[nome.split('.').pop()] || 'application/octet-stream';
       return [200, fs.readFileSync(path.join(figDir(url.searchParams.get('t')), nome)), tipo];
     }
     if (!m.base) return [404, { erro: 'Sem mídia.' }];
@@ -340,6 +379,52 @@ const routes = {
   'POST /api/promos/testar': async (req) => promoAsk(req, { type: 'promos-testar' }, 60_000),
   'POST /api/promos/oferta': async (req) => { const b = await body(req, 1_500_000); /* pode vir com foto */ return promoAsk(req, { type: 'promos-oferta', url: b.url, extra: b.extra, agora: !!b.agora }, 60_000); },
   'POST /api/promos/limpar': async (req) => promoAsk(req, { type: 'promos-limpar' }),
+  // ---------- Criar figurinha no site (publico) e galeria de figurinhas avulsas ----------
+  'POST /api/publico/novo': async (req) => {
+    if (limited('pubnovo:' + ip(req), 40, 24 * 3600_000)) return [429, { erro: 'Você já criou muitas figurinhas hoje. Volte amanhã!' }];
+    const phone = procPublico(); if (!phone) return [503, { erro: 'O criador está desligado agora. Tente de novo em alguns minutos.' }];
+    const t = crypto.randomBytes(18).toString('base64url'); const d = path.join(EDITOR_DIR, t); fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify({ phone, jid: null, chatName: '', exp: Date.now() + 60 * 60_000, base: null, pack: 'Gumball', author: 'nickguigui.github.io/gumball-bot', made: 0, publico: true, files: [] }));
+    return [200, { token: t, restantes: 40 - (hits.get('pubnovo:' + ip(req)) || []).length }];
+  },
+  'POST /api/publico/publicar': async (req, url) => {
+    const m = figMeta(url); if (!m?.publico) return [410, { erro: 'Esse link expirou. Crie a figurinha de novo.' }];
+    const d = figDir(url.searchParams.get('t')); if (!fs.existsSync(path.join(d, 'saida.webp'))) return [400, { erro: 'Crie a figurinha antes de publicar.' }];
+    if (m.publicada) return [200, { codigo: m.publicada }];
+    if (limited('pubpub:' + ip(req), 20, 24 * 3600_000)) return [429, { erro: 'Você já mandou muitas figurinhas para a galeria hoje.' }];
+    if (pendentes().length >= 80) return [503, { erro: 'Tem muitas figurinhas esperando aprovação agora. Tente mais tarde.' }];
+    const b = await body(req); const nome = String(b.nome || '').trim().slice(0, 40); if (nome.length < 2) return [400, { erro: 'Dê um nome à figurinha.' }];
+    let c; do c = crypto.randomBytes(8).toString('base64url').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); while (c.length < 8 || fs.existsSync(path.join(PEND, c)));
+    const pd = path.join(PEND, c); fs.mkdirSync(pd, { recursive: true });
+    for (const [de, para] of [['saida.webp', 'fig.webp'], ['saida.ogg', 'som.ogg'], ['saida.mp4', 'video.mp4']]) if (fs.existsSync(path.join(d, de))) fs.copyFileSync(path.join(d, de), path.join(pd, para));
+    const i = { codigo: c, nome, autor: String(b.autor || '').trim().slice(0, 30) || 'Anônimo', cat: CATS.includes(b.cat) ? b.cat : 'outras', som: fs.existsSync(path.join(pd, 'som.ogg')), dur: +m.dur || 0, em: Date.now(), status: 'pendente', quem: hashIp(req) };
+    pendSave(c, i);
+    m.publicada = c; fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify(m));
+    if (G.DONO) procs.get(G.DONO)?.child.send({ type: 'avisar-dono', text: `🆕 *Figurinha esperando aprovação*\n\n🏷️ ${nome} · ${CAT_NOME[i.cat]}${i.som ? ' · 🔊' : ''}\n👤 ${i.autor}\n\nVer: */pendentes*\n✅ */aprovarfig ${c}*\n❌ */recusarfig ${c} motivo*` });
+    return [200, { codigo: c }];
+  },
+  'GET /api/publico/status': async (req, url) => {
+    const cs = String(url.searchParams.get('c') || '').split(',').map(codigoPend).filter(x => x.length === 8).slice(0, 40);
+    return [200, { status: Object.fromEntries(cs.map(c => { const i = pendInfo(c); return [c, i ? { status: i.status, nome: i.nome, id: i.id || null, motivo: i.motivo || null, em: i.em, som: i.som } : { status: 'sumiu' }]; })) }];
+  },
+  'GET /api/publico/arquivo': async (req, url) => { // quem tem o codigo ve a propria figurinha enquanto espera
+    const c = codigoPend(url.searchParams.get('c')); const f = url.searchParams.get('f'); const tipos = { 'fig.webp': 'image/webp', 'video.mp4': 'video/mp4' };
+    if (!tipos[f] || !fs.existsSync(path.join(PEND, c, f))) return [404, { erro: 'Não achei.' }];
+    return [200, fs.readFileSync(path.join(PEND, c, f)), tipos[f]];
+  },
+  'GET /api/galeria/stats': async () => [200, { stats: Object.fromEntries(Object.entries(reg.figStats).map(([id, s]) => [id, [s.v, s.c, Object.entries(s.h || {}).filter(([d]) => Date.now() - Date.parse(d) < 2 * 86400_000).reduce((a, [, n]) => a + n, 0)]])) }],
+  'POST /api/galeria/ver': async (req) => {
+    const { id } = await body(req); const s = statDe(id); if (!s) return [400, { erro: 'Figurinha inválida.' }];
+    const k = hashIp(req) + id; if (!jaViu.has(k)) { if (jaViu.size > 300000) jaViu.clear(); jaViu.add(k); s.v++; const dia = new Date().toISOString().slice(0, 10); s.h = { ...Object.fromEntries(Object.entries(s.h || {}).filter(([dd]) => Date.now() - Date.parse(dd) < 3 * 86400_000)), [dia]: (s.h?.[dia] || 0) + 1 }; saveRegSoon(); }
+    return [200, { v: s.v, c: s.c }];
+  },
+  'POST /api/galeria/curtir': async (req) => {
+    const { id, on } = await body(req); const s = statDe(id); if (!s) return [400, { erro: 'Figurinha inválida.' }];
+    if (limited('curtir:' + ip(req), 120, 3600_000)) return [429, { erro: 'Calma! Curtidas demais.' }];
+    const k = hashIp(req) + id;
+    if (on && !curtiu.has(k)) { curtiu.add(k); s.c++; saveRegSoon(); } else if (!on && curtiu.has(k)) { curtiu.delete(k); s.c = Math.max(0, s.c - 1); saveRegSoon(); }
+    return [200, { c: s.c }];
+  },
   // IA gratis para configurar o canal e gerar a foto (sem precisar estar conectado)
   'POST /api/ia/canal': async (req) => { if (!iaLimite(req)) return [429, { erro: 'Muitos pedidos. Espere uns minutos.' }]; try { return [200, await iaCanal(await body(req, 8000))]; } catch (e) { return [503, { erro: e.message }]; } },
   'POST /api/ia/foto': async (req) => { if (!iaLimite(req, 20)) return [429, { erro: 'Muitos pedidos. Espere uns minutos.' }]; try { return [200, await iaFoto(await body(req, 4000))]; } catch (e) { return [503, { erro: e.message }]; } },
