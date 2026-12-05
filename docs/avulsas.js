@@ -70,7 +70,7 @@ function abrirFig(id) {
     <div class="fa-d-midia">${f.mp4 ? `<video src="${base}/video.mp4" controls playsinline loop poster="${base}/fig.webp"></video>` : `<img src="${base}/fig.webp" alt="">`}</div>
     <h2>${esc(f.nome)}</h2>
     <p class="muted">${esc(meta(f))}${f.autor ? ` · por ${esc(f.autor)}` : ''}</p>
-    <p class="fa-num"><span class="ms">favorite</span><span id="fa-c">${c}</span> curtidas · <span class="ms">visibility</span>${v} visualizações</p>
+    <p class="fa-num"><span class="ms">favorite</span><span id="fa-c">${c}</span> ${c === 1 ? 'curtida' : 'curtidas'} · <span class="ms">visibility</span>${v} ${v === 1 ? 'visualização' : 'visualizações'}</p>
     <div class="fa-d-acoes">
       <button class="btn ${fv ? 'filled' : 'tonal'}" id="fa-curtir"><span class="ms">favorite</span>${fv ? 'Curtida' : 'Curtir'}</button>
       <button class="btn filled" id="fa-zap"><span class="ms">send_to_mobile</span>Receber no WhatsApp</button>
