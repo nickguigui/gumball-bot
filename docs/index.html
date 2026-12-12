@@ -17,7 +17,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Gumball">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=20261205">
+<link rel="stylesheet" href="style.css?v=20261211">
 </head>
 <body>
 <header class="top" id="top">
@@ -285,20 +285,39 @@
       <button class="btn outlined" id="pn-sair"><span class="ms">logout</span>Sair</button>
     </div>
 
-    <h3 class="painel-sec">Seus grupos</h3>
+    <div class="seg pn-abas" id="pn-abas" role="radiogroup" aria-label="Parte do painel">
+      <label><input type="radio" name="pn-aba" value="grupos" checked><span class="ms">groups</span>Grupos</label>
+      <label><input type="radio" name="pn-aba" value="privado"><span class="ms">person</span>Privado</label>
+      <label><input type="radio" name="pn-aba" value="promos"><span class="ms">sell</span>Promoções</label>
+      <label><input type="radio" name="pn-aba" value="canais"><span class="ms">campaign</span>Canais</label>
+      <label><input type="radio" name="pn-aba" value="conta"><span class="ms">settings</span>Conta</label>
+    </div>
+
+    <section class="pn-aba" data-aba="grupos">
+    <h3 class="painel-sec">Seus grupos <span class="muted" id="pn-gtotal"></span></h3>
     <ul class="grupos" id="pn-grupos"><li class="muted">Carregando seus grupos...</li></ul>
+    <div class="pn-gmais" id="pn-gmais" hidden><button class="btn tonal" type="button" id="pn-gmais10"><span class="ms">expand_more</span>Mostrar mais</button><button class="btn text" type="button" id="pn-gtodos">Mostrar todos</button></div>
     <p class="muted small">Toque num grupo para escolher o que o bot faz nele. Faltou algum? <button class="linkbtn" id="pn-atualizar">Atualizar a lista</button>.</p>
 
+    </section>
+
+    <section class="pn-aba" data-aba="privado" hidden>
     <h3 class="painel-sec">No privado</h3>
     <ul class="opcoes">
       <li><div><b>Responder no privado</b><p>Use os comandos nas conversas privadas, inclusive na conversa "Você". Só você consegue usar.</p></div><input type="checkbox" class="switch" id="pn-privado" aria-label="Responder no privado"></li>
     </ul>
 
+    </section>
+
+    <section class="pn-aba" data-aba="promos" hidden>
     <h3 class="painel-sec">Robô de promoções</h3>
     <ul class="opcoes">
       <li><div><b>Promoções com link de afiliado</b><p id="pn-promo-resumo">Amazon, Mercado Livre, Shopee e AliExpress, em grupos e canais.</p></div><button class="btn tonal" id="pn-promo-abrir"><span class="ms">sell</span>Configurar</button></li>
     </ul>
 
+    </section>
+
+    <section class="pn-aba" data-aba="canais" hidden>
     <h3 class="painel-sec">Canais automáticos</h3>
     <ul class="opcoes" id="pn-canais"></ul>
     <a class="btn tonal" href="#canal" data-tab="canal"><span class="ms">add</span>Criar canal automático</a>
@@ -314,6 +333,9 @@
       <ul class="opcoes" id="pp-agenda"></ul>
     </form>
 
+    </section>
+
+    <section class="pn-aba" data-aba="conta" hidden>
     <h3 class="painel-sec">Precisa de ajuda?</h3>
     <p class="muted">Mande <code>/menu</code> em qualquer grupo ligado. Dúvidas: <a href="https://livepix.gg/nickguigui" target="_blank" rel="noopener">fale com o Nick</a>.</p>
 
@@ -321,6 +343,7 @@
     <ul class="opcoes">
       <li><div><b>Desconectar</b><p>Tira o Gumball dos aparelhos conectados e apaga seus dados do servidor.</p></div><button class="btn outlined danger" id="pn-desconectar">Desconectar</button></li>
     </ul>
+    </section>
   </div>
 
   <!-- um grupo -->
@@ -541,9 +564,9 @@
   <p>Feito por Nick. Gostou? <a href="https://livepix.gg/nickguigui" target="_blank" rel="noopener">Apoie no LivePix com o valor que quiser</a>.</p>
   <p class="small">Projeto independente, sem ligação com o WhatsApp ou a Meta.</p>
 </footer>
-<script src="app.js?v=20261205" type="module"></script>
-<script src="galeria.js?v=20261205" type="module"></script>
-<script src="promos.js?v=20261205" type="module"></script>
-<script src="avulsas.js?v=20261205" type="module"></script>
+<script src="app.js?v=20261211" type="module"></script>
+<script src="galeria.js?v=20261211" type="module"></script>
+<script src="promos.js?v=20261211" type="module"></script>
+<script src="avulsas.js?v=20261211" type="module"></script>
 </body>
 </html>

@@ -343,3 +343,16 @@ details.guia ol{grid-template-columns:minmax(0,1fr)}details.guia li,details.guia
 .fm-lista img { width: 56px; height: 56px; object-fit: contain; border-radius: 10px; background: var(--surface-c); flex-shrink: 0; }
 .selo.ok { color: var(--primary); } .selo.err { color: var(--error, #b3261e); }
 .selo .ms { font-size: 16px; vertical-align: -3px; margin-right: 2px; }
+
+/* abas do painel */
+.pn-abas{margin:20px 0 4px;padding:8px 0}
+.pn-abas label{gap:6px}.pn-abas input{position:absolute;opacity:0;pointer-events:none}
+.pn-abas label:has(input:focus-visible){outline:3px solid var(--primary);outline-offset:2px}
+.pn-abas .ms{font-size:18px}
+.pn-aba>.painel-sec:first-child{margin-top:16px}
+#pn-gtotal{font-weight:500;font-size:13px}
+.pn-gmais{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
+.pn-gmais[hidden]{display:none}
+.pn-abas{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:-16px;padding-inline:16px}
+.pn-abas::-webkit-scrollbar{display:none}
+.pn-abas label{flex:none;white-space:nowrap}

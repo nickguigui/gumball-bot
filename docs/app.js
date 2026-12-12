@@ -155,7 +155,18 @@ $$('.cx-voltar').forEach(b => b.addEventListener('click', () => { clearInterval(
 
 const ESTADOS = { connected: ['Online', 'on'], reconnecting: ['Reconectando', ''], starting: ['Ligando', ''], offline: ['Desligado', 'off'], 'logged-out': ['Desconectado no celular', 'off'] };
 let grupos = [], atual = null, cmdCats = null, canaisPainel = [];
-async function openPanel() {
+// painel em abas (lembra a ultima aberta neste aparelho)
+const ABAS = ['grupos', 'privado', 'promos', 'canais', 'conta'];
+function abaPainel(nome) {
+  if (!ABAS.includes(nome)) nome = 'grupos';
+  document.querySelectorAll('#pn-abas input').forEach(i => { i.checked = i.value === nome; });
+  document.querySelectorAll('#painel .pn-aba').forEach(s => { s.hidden = s.dataset.aba !== nome; });
+  try { localStorage.setItem('gb-aba-painel', nome); } catch {}
+}
+$('#pn-abas').addEventListener('change', e => abaPainel(e.target.value));
+abaPainel((() => { try { return localStorage.getItem('gb-aba-painel'); } catch { return null; } })());
+async function openPanel(aba) {
+  if (aba) abaPainel(aba);
   try {
     const p = await api('/api/painel'); view('painel');
     $('#pn-num').textContent = p.nome ? `${p.nome} (${p.numero})` : p.numero;
@@ -182,12 +193,25 @@ async function loadGroups() {
   try {
     // com nome primeiro, em ordem alfabetica; "sem admin" e so informacao (fica no subtitulo, nao e erro)
     grupos = (await api('/api/grupos')).grupos.map(g => ({ ...g, nome: g.nome || '' })).sort((a, b) => (!a.nome.trim() - !b.nome.trim()) || a.nome.localeCompare(b.nome, 'pt', { sensitivity: 'base' }));
-    $('#pn-grupos').innerHTML = grupos.length ? grupos.map((g, i) => {
-      const selo = !g.bot ? '<span class="selo off">Desligado</span>' : '<span class="selo">Ligado</span>';
-      return `<li><button data-g="${i}"><span class="av">${esc([...g.nome.trim()][0] || 'G')}</span><span class="g-txt"><b>${esc(g.nome || 'Grupo sem nome')}</b><small>${g.membros} ${g.membros === 1 ? 'pessoa' : 'pessoas'}${g.admin ? '' : ' · o bot não é admin'}</small></span>${selo}</button></li>`;
-    }).join('') : '<li class="muted" style="padding:12px 6px">Seu número ainda não está em nenhum grupo.</li>';
-  } catch (err) { $('#pn-grupos').innerHTML = `<li class="muted" style="padding:12px 6px">${esc(err.message)}</li>`; }
+    renderGrupos();
+  } catch (err) { $('#pn-grupos').innerHTML = `<li class="muted" style="padding:12px 6px">${esc(err.message)}</li>`; $('#pn-gmais').hidden = true; $('#pn-gtotal').textContent = ''; }
 }
+// mostra 10 por vez; "Mostrar mais" soma 10, "Mostrar todos" abre a lista inteira
+let gLimite = 10;
+function renderGrupos() {
+  const vis = grupos.slice(0, gLimite);
+  $('#pn-grupos').innerHTML = grupos.length ? vis.map((g, i) => {
+    const selo = !g.bot ? '<span class="selo off">Desligado</span>' : '<span class="selo">Ligado</span>';
+    return `<li><button data-g="${i}"><span class="av">${esc([...g.nome.trim()][0] || 'G')}</span><span class="g-txt"><b>${esc(g.nome || 'Grupo sem nome')}</b><small>${g.membros} ${g.membros === 1 ? 'pessoa' : 'pessoas'}${g.admin ? '' : ' · o bot não é admin'}</small></span>${selo}</button></li>`;
+  }).join('') : '<li class="muted" style="padding:12px 6px">Seu número ainda não está em nenhum grupo.</li>';
+  const falta = grupos.length - vis.length;
+  $('#pn-gtotal').textContent = grupos.length > 10 ? `(${vis.length} de ${grupos.length})` : '';
+  $('#pn-gmais').hidden = falta <= 0;
+  $('#pn-gmais10').lastChild.textContent = `Mostrar mais ${Math.min(10, falta)}`;
+  $('#pn-gtodos').textContent = `Mostrar todos (${grupos.length})`;
+}
+$('#pn-gmais10').addEventListener('click', () => { gLimite += 10; renderGrupos(); });
+$('#pn-gtodos').addEventListener('click', () => { gLimite = Infinity; renderGrupos(); });
 $('#pn-grupos').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b) openGroup(grupos[+b.dataset.g]); });
 $('#pn-atualizar').addEventListener('click', loadGroups);
 $('#g-voltar').addEventListener('click', () => { view('painel'); loadGroups(); });
@@ -432,11 +456,11 @@ $('#btn-github').addEventListener('click', async () => {
   if (!session) { alert('Entre no painel primeiro (aba Conectar / Painel). Depois volte aqui e toque de novo.'); return; }
   btn.disabled = true;
   if (ctx.modo === 'promo') {
-    try { const r = await ativarPromo(); btn.lastChild.textContent = `Ligado! ${r.destinos.length} destino(s). O primeiro post sai em até 10 minutos`; openPanel().catch(() => {}); }
+    try { const r = await ativarPromo(); btn.lastChild.textContent = `Ligado! ${r.destinos.length} destino(s). O primeiro post sai em até 10 minutos`; openPanel('promos').catch(() => {}); }
     catch (err) { btn.disabled = false; alert(err.message); }
     return;
   }
-  try { await api('/api/canais', { method: 'POST', body: { canal: buildConfig() } }); btn.lastChild.textContent = 'Ativado! Começa em até 10 minutos'; openPanel().catch(() => {}); }
+  try { await api('/api/canais', { method: 'POST', body: { canal: buildConfig() } }); btn.lastChild.textContent = 'Ativado! Começa em até 10 minutos'; openPanel('canais').catch(() => {}); }
   catch (err) { btn.disabled = false; alert(err.message); }
 });
 
