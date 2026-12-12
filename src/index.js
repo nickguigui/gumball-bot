@@ -98,7 +98,7 @@ async function connect() {
       if (code === DisconnectReason.loggedOut) {
         console.error('❌ Sessão encerrada no celular.');
         tell({ type: 'logged-out' });
-        process.exit(MANAGED ? 4 : 1);
+        process.exit(MANAGED ? 5 : 1); // 5 = o WhatsApp tirou o bot (o servidor guarda as configuracoes); 4 = Desconectar no painel
       }
       const wait = Math.min(60_000, 2000 * 2 ** retry++);
       tell({ type: 'reconnecting', code: code ?? null });

@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { galeria } from './galeria.js';
+import { tenantData } from './tenantdata.js';
 
 const ROOT = path.resolve(process.env.DATA_ROOT || './data/tenants');
 const PORT = Number(process.env.PORT || 8787);
@@ -22,6 +23,7 @@ const REG = path.join(ROOT, '..', 'registry.json');
 const reg = fs.existsSync(REG) ? JSON.parse(fs.readFileSync(REG, 'utf8')) : { tenants: {}, sessions: {} };
 const saveReg = () => fs.writeFileSync(REG, JSON.stringify(reg, null, 1));
 const G = galeria(reg, saveReg);
+const TD = tenantData(ROOT);
 const procs = new Map();   // phone -> { child, state, code, codeAt, waiters:[] }
 const logins = new Map();  // phone -> { code, until, tries }
 const tickets = new Map(); // ticket -> { phone, until }
@@ -76,7 +78,7 @@ function start(phone, { pairing = false } = {}) {
     if (msg.type === 'pair-error') { p.state = 'error'; p.error = msg.error; }
     if (msg.type === 'connected') {
       p.state = 'connected'; p.code = null;
-      reg.tenants[phone] = { ...(reg.tenants[phone] || { createdAt: Date.now() }), name: msg.name, connectedAt: Date.now() }; saveReg();
+      reg.tenants[phone] = { ...(reg.tenants[phone] || { createdAt: Date.now() }), name: msg.name, connectedAt: Date.now() }; delete reg.tenants[phone].guardado; saveReg();
     }
     if (msg.type === 'reconnecting' && p.state === 'connected') p.state = 'reconnecting';
     if (msg.type === 'logged-out') p.state = 'logged-out';
@@ -95,17 +97,41 @@ function start(phone, { pairing = false } = {}) {
     dead.set(phone, { at: Date.now(), code, log: p.log.slice(-40) }); // para o diagnostico
     const wasConnected = isRegistered(phone);
     if (procs.get(phone) === p) procs.delete(phone);
-    if (code === 4) { // desconectado no celular ou pelo painel: apaga tudo desse numero
-      delete reg.tenants[phone]; for (const [t, s] of Object.entries(reg.sessions)) if (s.phone === phone) delete reg.sessions[t]; saveReg();
-      fs.rmSync(dir(phone), { recursive: true, force: true });
+    if (p.parando) return p.parando(); // parado de proposito (restaurar backup / comecar do zero)
+    const sairSessoes = () => { for (const [t, s] of Object.entries(reg.sessions)) if (s.phone === phone) delete reg.sessions[t]; };
+    if (code === 4) { // "Desconectar" no painel: apaga tudo desse numero, inclusive os backups
+      delete reg.tenants[phone]; sairSessoes(); saveReg();
+      fs.rmSync(dir(phone), { recursive: true, force: true }); TD.apagarBackups(phone);
+    } else if (code === 5) { // o WhatsApp tirou o bot (celular/aparelhos conectados): so perde o login, as configuracoes ficam
+      fs.rmSync(path.join(dir(phone), 'auth'), { recursive: true, force: true });
+      if (reg.tenants[phone]) reg.tenants[phone].guardado = Date.now(); sairSessoes(); saveReg();
     } else if (code === 3 && !wasConnected) { // pareamento expirou sem conectar
-      fs.rmSync(dir(phone), { recursive: true, force: true });
+      if (reg.tenants[phone]?.guardado) fs.rmSync(path.join(dir(phone), 'auth'), { recursive: true, force: true }); // reconexao: nao perde o que estava guardado
+      else fs.rmSync(dir(phone), { recursive: true, force: true });
     } else if (wasConnected && code !== 0) { // caiu: religa
       setTimeout(() => start(phone), 5000);
     }
   });
   return p;
 }
+// Para o bot de um numero sem o exit handler religar/apagar nada (para mexer nos arquivos)
+function parar(phone) {
+  const p = procs.get(phone); if (!p || p.child.exitCode !== null) return Promise.resolve();
+  return new Promise(res => { const t = setTimeout(res, 10_000); p.parando = () => { clearTimeout(t); res(); }; p.child.kill('SIGTERM'); });
+}
+// Backup de todo mundo uma vez por noite (03:00 de Brasilia); numeros guardados ha 60 dias sem voltar sao apagados
+function rodadaNoturna() {
+  const hoje = TD.hojeBR(); const hora = new Date(Date.now() - 3 * 3600_000).getUTCHours();
+  if (hora < 3 || reg.backupNoite === hoje) return;
+  reg.backupNoite = hoje; saveReg();
+  for (const [phone, t] of Object.entries(reg.tenants)) {
+    if (t.guardado && Date.now() - t.guardado > 60 * 864e5) { fs.rmSync(dir(phone), { recursive: true, force: true }); TD.apagarBackups(phone); delete reg.tenants[phone]; saveReg(); continue; }
+    if (t.guardado) continue; // nada muda enquanto esta desconectado
+    try { TD.backup(phone, dir(phone), 'noite'); } catch (e) { console.warn(`[backup] ${mask(phone)}: ${e.message}`); }
+  }
+}
+setInterval(rodadaNoturna, 10 * 60_000).unref(); setTimeout(rodadaNoturna, 60_000).unref();
+
 // Pergunta algo ao processo do numero e espera a resposta (por id)
 function ask(p, msg, ms = 15000) {
   const id = crypto.randomBytes(6).toString('hex');
@@ -329,9 +355,47 @@ const routes = {
     fs.writeFileSync(f, JSON.stringify(data, null, 1));
     return [200, { canais: data.channels }];
   },
+  // ---------- saves de configuracao por grupo ----------
+  'GET /api/grupo/saves': async (req, url) => {
+    const phone = auth(req); if (!phone) return [401, { erro: 'Entre de novo.' }];
+    const jid = url.searchParams.get('jid'); if (!/^[\d-]+@g\.us$/.test(jid || '')) return [400, { erro: 'Grupo inválido.' }];
+    return [200, { saves: TD.saves(dir(phone), jid) }];
+  },
+  'POST /api/grupo/saves': async (req) => {
+    const phone = auth(req); if (!phone) return [401, { erro: 'Entre de novo.' }];
+    const { jid, nome, bot, cfg, apagar } = await body(req); if (!/^[\d-]+@g\.us$/.test(jid || '')) return [400, { erro: 'Grupo inválido.' }];
+    try {
+      if (apagar) TD.apagarSave(dir(phone), jid, String(apagar)); else TD.salvarSave(dir(phone), jid, { nome, bot, cfg });
+    } catch (e) { return [400, { erro: e.message }]; }
+    return [200, { saves: TD.saves(dir(phone), jid) }];
+  },
+  // ---------- backups, restaurar e comecar do zero ----------
+  'GET /api/backups': async (req) => {
+    const phone = auth(req); if (!phone) return [401, { erro: 'Entre de novo.' }];
+    return [200, { backups: TD.listar(phone) }];
+  },
+  'POST /api/backups/restaurar': async (req) => {
+    const phone = auth(req); if (!phone) return [401, { erro: 'Entre de novo.' }];
+    if (limited('rest:' + phone, 6, 3600_000)) return [429, { erro: 'Muitas restaurações seguidas. Espere um pouco.' }];
+    const { id } = await body(req);
+    if (!TD.listar(phone).some(b => b.id === id)) return [404, { erro: 'Esse backup não existe mais.' }];
+    TD.backup(phone, dir(phone), 'antes-de-restaurar');
+    await parar(phone);
+    try { TD.restaurar(phone, dir(phone), id); } finally { if (isRegistered(phone)) start(phone); }
+    return [200, { ok: true, backups: TD.listar(phone) }];
+  },
+  'POST /api/resetar': async (req) => {
+    const phone = auth(req); if (!phone) return [401, { erro: 'Entre de novo.' }];
+    if (limited('reset:' + phone, 3, 3600_000)) return [429, { erro: 'Muitos resets seguidos. Espere um pouco.' }];
+    const { confirmar } = await body(req); if (confirmar !== 'COMEÇAR DO ZERO') return [400, { erro: 'Digite COMEÇAR DO ZERO para confirmar.' }];
+    const bk = TD.backup(phone, dir(phone), 'antes-de-resetar');
+    await parar(phone);
+    try { TD.zerar(dir(phone)); } finally { if (isRegistered(phone)) start(phone); }
+    return [200, { ok: true, backup: bk }];
+  },
   'POST /api/desconectar': async (req) => {
     const phone = auth(req); if (!phone) return [401, { erro: 'Entre de novo.' }];
-    const p = procs.get(phone); if (p) p.child.send({ type: 'logout' }); else { fs.rmSync(dir(phone), { recursive: true, force: true }); delete reg.tenants[phone]; saveReg(); }
+    const p = procs.get(phone); if (p) p.child.send({ type: 'logout' }); else { fs.rmSync(dir(phone), { recursive: true, force: true }); TD.apagarBackups(phone); delete reg.tenants[phone]; saveReg(); }
     return [200, { ok: true }];
   },
   // ---------- Editor de figurinhas (link do /editarfig; o token e a "senha" do link) ----------

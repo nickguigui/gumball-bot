@@ -174,7 +174,7 @@ async function openPanel(aba) {
     $('#pn-privado').checked = !!p.config.privateChats;
     canaisPainel = p.canais;
     $('#pn-canais').innerHTML = p.canais.length ? p.canais.map(c => `<li><div><b>${esc(c.emoji || '📰')} ${esc(c.name || c.topic)}</b><p>${esc(c.topic)}${c.grupo ? ` · no grupo ${esc(c.grupoNome || '')}` : c.invite ? ' · no canal' : '. Falta o link do canal.'}</p></div><button class="btn tonal small" data-post="${esc(c.id)}"><span class="ms">edit</span>Escrever post</button><button class="btn text" data-del="${esc(c.id)}">Remover</button></li>`).join('') : '<li><div><p>Nenhum canal ainda. Crie um sobre o assunto que quiser.</p></div></li>';
-    loadGroups();
+    loadGroups(); carregarBackups();
   } catch (err) {
     // servidor trocando de turno/reiniciando: a sessao continua valida, entao espera e tenta de novo
     // (so volta para a tela de entrar se o servidor recusar a sessao, que o api() limpa no 401)
@@ -239,8 +239,41 @@ async function openGroup(g) {
   if (!cmdCats) cmdCats = (await fetch('commands.json').then(r => r.json()).catch(() => ({ categories: [] }))).categories.filter(x => !/admin/.test(x.cat));
   const blocked = c.blockedCmds || [];
   $('#g-cmds').innerHTML = cmdCats.map(cat => `<div class="cmd-sec"><b>${esc(cat.cat)}</b><div class="chips">${cat.cmds.map(n => `<label><input type="checkbox" value="${esc(n)}" ${blocked.includes(n) ? '' : 'checked'}>/${esc(n)}</label>`).join('')}</div></div>`).join('');
-  previewBV(); $('#g-status').textContent = '';
+  previewBV(); $('#g-status').textContent = ''; carregarSaves();
 }
+// ---------- saves de configuracao por grupo ----------
+let savesGrupo = [];
+const dataBR = t => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function drawSaves() {
+  $('#g-saves').innerHTML = savesGrupo.map(s => `<li><div><b>${esc(s.nome)}</b><p>Guardado em ${dataBR(s.em)}${s.bot ? '' : ' · bot desligado'}</p></div><button type="button" class="btn tonal small" data-carregar="${esc(s.id)}"><span class="ms">restore</span>Carregar</button><button type="button" class="btn text" data-apagar-save="${esc(s.id)}">Apagar</button></li>`).join('') || '<li><div><p>Nenhum save ainda.</p></div></li>';
+}
+async function carregarSaves() {
+  const jid = atual?.jid; savesGrupo = []; $('#g-save-status').textContent = ''; $('#g-saves').innerHTML = '<li><div><p>Carregando…</p></div></li>';
+  try { const r = await api('/api/grupo/saves?jid=' + encodeURIComponent(jid)); if (atual?.jid === jid) { savesGrupo = r.saves; drawSaves(); } }
+  catch (err) { $('#g-saves').innerHTML = `<li><div><p>${esc(err.message)}</p></div></li>`; }
+}
+$('#g-save-add').addEventListener('click', async () => {
+  const st = $('#g-save-status'); st.textContent = 'Guardando…';
+  try {
+    const r = await api('/api/grupo/saves', { method: 'POST', body: { jid: atual.jid, nome: $('#g-save-nome').value, bot: $('#g-form').bot.checked, cfg: cfgDoForm() } });
+    savesGrupo = r.saves; drawSaves(); $('#g-save-nome').value = ''; st.textContent = 'Save guardado ✓';
+  } catch (err) { st.textContent = err.message; }
+});
+$('#g-saves').addEventListener('click', async e => {
+  const c = e.target.closest('[data-carregar]'), a = e.target.closest('[data-apagar-save]'); const st = $('#g-save-status');
+  if (a) {
+    const s = savesGrupo.find(x => x.id === a.dataset.apagarSave); if (!s || !confirm(`Apagar o save "${s.nome}"?`)) return;
+    try { savesGrupo = (await api('/api/grupo/saves', { method: 'POST', body: { jid: atual.jid, apagar: s.id } })).saves; drawSaves(); } catch (err) { st.textContent = err.message; }
+  }
+  if (c) {
+    const s = savesGrupo.find(x => x.id === c.dataset.carregar); if (!s || !confirm(`Carregar o save "${s.nome}"? A configuração atual deste grupo será trocada por ele.`)) return;
+    st.textContent = 'Carregando save…';
+    try {
+      const r = await api('/api/grupo', { method: 'POST', body: { jid: atual.jid, bot: s.bot, cfg: s.cfg } });
+      atual.bot = r.bot; atual.cfg = r.cfg; await openGroup(atual); $('#g-save-status').textContent = `Save "${s.nome}" carregado ✓`;
+    } catch (err) { st.textContent = err.message; }
+  }
+});
 function previewBV() {
   const t = ($('#g-form').welcomeText.value || '👋 Bem-vindo(a) ao {grupo}, {membro}! Manda um /menu para ver o que eu sei fazer.').replace(/\{grupo\}/g, atual?.nome || 'grupo').replace(/\{membro\}/g, '@Ana');
   $('#g-prev-bv').innerHTML = `<span>${esc(t)}</span>`;
@@ -255,9 +288,9 @@ $('#g-resp-add').addEventListener('click', () => { const k = $('#g-resp-palavra'
 function drawAgendas() {
   $('#g-agendas').innerHTML = agendas.map((a, i) => `<li><div><b>${esc(a.time)}</b><p>${esc(a.text)}</p></div><button type="button" class="btn text" data-ag="${i}">Remover</button></li>`).join('') || '<li><div><p>Nada agendado.</p></div></li>';
 }
-async function saveGroup(extra) {
-  const f = $('#g-form'); const st = $('#g-status'); st.textContent = 'Salvando...';
-  const cfg = {
+function cfgDoForm(extra) {
+  const f = $('#g-form');
+  return {
     noFun: !f.fun.checked, welcome: f.welcome.checked, welcomeText: f.welcomeText.value.trim(), linkMode: f.querySelector('[name=linkMode]:checked').value,
     soadm: f.soadm.checked, antiapagar: f.antiapagar.checked, antieditar: f.antieditar.checked, autosticker: f.autosticker.checked, viewOnceMode: f.querySelector('[name=viewOnceMode]:checked').value,
     tempocmd: Math.max(0, +f.tempocmd.value || 0), bye: f.bye.checked, byeText: f.byeText.value.trim(), captcha: f.captcha.checked, antifake: f.antifake.checked,
@@ -267,12 +300,42 @@ async function saveGroup(extra) {
     autoOpen: f.autoOpen.value, autoClose: f.autoClose.value, stickerPack: f.stickerPack.value.trim(), stickerAuthor: f.stickerAuthor.value.trim(),
     autoreplies: respostas, agendas, blockedCmds: $$('#g-cmds input:not(:checked)').map(i => i.value), ...extra,
   };
+}
+async function saveGroup(extra) {
+  const f = $('#g-form'); const st = $('#g-status'); st.textContent = 'Salvando...';
+  const cfg = cfgDoForm(extra);
   try {
     const r = await api('/api/grupo', { method: 'POST', body: { jid: atual.jid, bot: f.bot.checked, cfg } });
     atual.bot = r.bot; atual.cfg = r.cfg; st.textContent = 'Salvo ✓';
   } catch (err) { st.textContent = err.message; }
 }
 $('#g-form').addEventListener('submit', e => { e.preventDefault(); saveGroup(); });
+
+// ---------- aba Conta: backups e comecar do zero ----------
+const TIPO_BK = { noite: 'Backup da noite', 'antes-de-resetar': 'Antes de começar do zero', 'antes-de-restaurar': 'Antes de restaurar' };
+const contaMsg = t => { const m = $('#pn-conta-msg'); m.textContent = t; m.hidden = !t; };
+async function carregarBackups() {
+  try {
+    const { backups } = await api('/api/backups');
+    $('#pn-backups').innerHTML = backups.map(b => `<li><div><b>${esc(TIPO_BK[b.tipo] || b.tipo)}</b><p>${dataBR(b.em)}</p></div><button class="btn tonal small" data-restaurar="${esc(b.id)}"><span class="ms">settings_backup_restore</span>Restaurar</button></li>`).join('')
+      || '<li><div><p>Nenhum backup ainda. O primeiro é feito hoje à noite (3h).</p></div></li>';
+  } catch (err) { $('#pn-backups').innerHTML = `<li><div><p>${esc(err.message)}</p></div></li>`; }
+}
+$('#pn-backups').addEventListener('click', async e => {
+  const b = e.target.closest('[data-restaurar]'); if (!b) return;
+  if (!confirm('Restaurar este backup? Tudo volta a ser como estava nesse dia. Antes, uma cópia de agora é guardada, então dá para desfazer.')) return;
+  b.disabled = true; contaMsg('Restaurando… o bot reinicia e volta em alguns segundos.');
+  try { await api('/api/backups/restaurar', { method: 'POST', body: { id: b.dataset.restaurar } }); contaMsg('Backup restaurado ✓'); carregarBackups(); }
+  catch (err) { contaMsg(err.message); b.disabled = false; }
+});
+$('#pn-resetar').addEventListener('click', async () => {
+  const t = prompt('Isso volta TUDO para o padrão: grupos, promoções, canais e economia. Os saves de grupo continuam guardados e um backup é feito antes.\n\nPara confirmar, digite: COMEÇAR DO ZERO');
+  if (t == null) return;
+  if (t.trim().toUpperCase() !== 'COMEÇAR DO ZERO') return contaMsg('Não resetei: o texto digitado não confere.');
+  contaMsg('Começando do zero… o bot reinicia e volta em alguns segundos.');
+  try { await api('/api/resetar', { method: 'POST', body: { confirmar: 'COMEÇAR DO ZERO' } }); contaMsg('Pronto: tudo voltou ao padrão ✓ Se mudar de ideia, restaure o backup "Antes de começar do zero".'); openPanel('conta'); }
+  catch (err) { contaMsg(err.message); }
+});
 $('#g-agendas').addEventListener('click', e => { const i = e.target.dataset.ag; if (i !== undefined) { agendas.splice(+i, 1); drawAgendas(); saveGroup(); } });
 $('#g-ag-add').addEventListener('click', () => { const t = $('#g-ag-hora').value, m = $('#g-ag-msg').value.trim(); if (!t || !m) return; agendas.push({ id: Date.now().toString(36), time: t, text: m }); $('#g-ag-msg').value = ''; drawAgendas(); saveGroup(); });
 
