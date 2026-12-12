@@ -31,8 +31,15 @@ export const ANTI_TYPES = {
   unica: (m, ci, text, raw) => !!(raw?.viewOnceMessage || raw?.viewOnceMessageV2 || raw?.viewOnceMessageV2Extension || m.imageMessage?.viewOnce || m.videoMessage?.viewOnce || m.audioMessage?.viewOnce),
   video: m => m.videoMessage,
   audio: m => m.audioMessage,
+  // alguem posta um status marcando o grupo: o grupo recebe uma groupStatusMentionMessage
+  status: (m, ci, text, raw) => !!(raw?.groupStatusMentionMessage || m.groupStatusMentionMessage),
+  // cobrança/pagamento pelo WhatsApp (golpe comum em grupo): pedido, envio, convite e fatura
+  pagamento: m => m.requestPaymentMessage || m.sendPaymentMessage || m.paymentInviteMessage || m.invoiceMessage,
 };
-const LABEL = { contato: 'contato', documento: 'documento', canal: 'mensagem de canal', enquete: 'enquete', evento: 'evento', figurinha: 'figurinha', imagem: 'imagem', localizacao: 'localização', trava: 'mensagem gigante', produto: 'produto', unica: 'visualização única', video: 'vídeo', audio: 'áudio' };
+// comandos antigos (/antifoto, /antisticker...) gravavam um sim/não que ninguem conferia: agora valem como os tipos acima
+export const ANTI_LEGADO = { antifoto: 'imagem', antiaudio: 'audio', antivideo: 'video', antisticker: 'figurinha', antidocumento: 'documento', antiloc: 'localizacao', anticontato: 'contato' };
+const BANE_NA_HORA = new Set(['pagamento']);
+const LABEL = { status: 'marcar o grupo no status', pagamento: 'cobrança no grupo', contato: 'contato', documento: 'documento', canal: 'mensagem de canal', enquete: 'enquete', evento: 'evento', figurinha: 'figurinha', imagem: 'imagem', localizacao: 'localização', trava: 'mensagem gigante', produto: 'produto', unica: 'visualização única', video: 'vídeo', audio: 'áudio' };
 
 async function warn(ctx, s, reason) {
   const max = s.maxadv || 3;
@@ -76,7 +83,7 @@ export const middlewares = [
   async ctx => {
     const s = ctx.group.settings;
     const linkMode = s.linkMode || (s.antilink ? 'todos' : 'off');
-    const types = s.antiTypes || [];
+    const types = [...new Set([...(s.antiTypes || []), ...Object.entries(ANTI_LEGADO).filter(([k]) => s[k]).map(([, t]) => t)])];
     if (linkMode === 'off' && !s.antipalavra && !s.antiflood && !s.antispam && !types.length) return;
     if (await isProtected(ctx, s)) return;
     const body = ctx.body.toLowerCase(); const m = ctx.message || {}; const ci = m[ctx.type]?.contextInfo;
@@ -95,11 +102,21 @@ export const middlewares = [
     // palavroes
     if (s.antipalavra && (s.badwords || []).some(w => w && new RegExp(`(^|\\W)${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|\\W)`, 'i').test(body))) { await remove(ctx); await warn(ctx, s, 'palavra proibida'); return true; }
     // tipos de mensagem
-    for (const t of types) if (ANTI_TYPES[t]?.(m, ci, ctx.body, ctx.m.message)) { await remove(ctx); await warn(ctx, s, LABEL[t] || t); return true; }
+    for (const t of types) if (ANTI_TYPES[t]?.(m, ci, ctx.body, ctx.m.message)) {
+      await remove(ctx);
+      if (BANE_NA_HORA.has(t)) { await ctx.sock.groupParticipantsUpdate(ctx.jid, [ctx.sender], 'remove').catch(() => {}); await ctx.send({ text: `🚫 ${ctx.tag(ctx.sender)} foi removido por *${LABEL[t]}*.`, mentions: [ctx.sender] }); }
+      else await warn(ctx, s, LABEL[t] || t);
+      return true;
+    }
     // flood: mais de 7 mensagens em 10 s
     if (s.antiflood || s.antispam) {
       const k = ctx.jid + ctx.sender; const now = Date.now(); const w = (floodWin.get(k) || []).filter(x => now - x < 10_000); w.push(now); floodWin.set(k, w);
-      if (w.length > 7) { floodWin.set(k, []); await warn(ctx, s, 'flood'); return true; }
+      if (w.length > 7) { // apaga o flood inteiro (as mensagens dessa pessoa nos ultimos 15 s), nao so a ultima
+        floodWin.set(k, []);
+        const keys = (recentKeys.get(ctx.jid) || []).filter(x => x.participant === ctx.m.key.participant && now - (recentMsgs.get(x.id)?.at || 0) < 15_000);
+        for (const key of keys.slice(-15)) await ctx.sock.sendMessage(ctx.jid, { delete: key }).catch(() => {});
+        await warn(ctx, s, 'flood'); return true;
+      }
     }
   },
   // auto-figurinha

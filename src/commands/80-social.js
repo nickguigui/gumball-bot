@@ -39,6 +39,9 @@ const LOCAL = {
   rankcorno: ['🦌 *RANK GALHADA DO GRUPO*', 'f', m => m.fun.corno, m => `${m.fun.corno}%`, 'corno'],
 };
 
+// pedidos de divorcio esperando o aceite do outro: quem pediu -> {de, ate}
+const divorcios = new Map();
+
 export const commands = [
   {
     name: 'casar', category: CAT, react: '💍', run: ctx => {
@@ -72,7 +75,16 @@ export const commands = [
     name: 'divorciar', category: CAT, react: '📜', run: ctx => {
       const me = ctx.user; if (!me.spouse) return ctx.reply('Você não é casado(a). 🤷');
       const ex = me.spouse; const hasLawyer = me.inventory.advogado > 0;
-      if (!hasLawyer && ctx.args[0] !== 'confirmar') return ctx.reply(`📜 Para divorciar de ${ctx.tag(ex)} sem advogado, os dois perdem 20% da carteira.\nConfirme com */divorciar confirmar* ou compre um *Advogado* na /loja.`, { mentions: [ex] });
+      // sem advogado: um pede, o outro aceita (/divorciar aceitar) em ate 10 min
+      if (!hasLawyer) {
+        const pedido = divorcios.get(ex);
+        if (ctx.args[0] === 'aceitar' && pedido?.de === ex && pedido.ate > Date.now()) divorcios.delete(ex);
+        else {
+          if (ctx.args[0] === 'aceitar') return ctx.reply(`📜 ${ctx.tag(ex)} não pediu divórcio (ou o pedido venceu). Para pedir: */divorciar*`, { mentions: [ex] });
+          divorcios.set(ctx.sender, { de: ctx.sender, ate: Date.now() + 10 * 60_000 });
+          return ctx.reply(`📜 *PEDIDO DE DIVÓRCIO*\n\n${ctx.tag(ctx.sender)} quer se divorciar de ${ctx.tag(ex)}.\n${ctx.tag(ex)}, para aceitar mande */divorciar aceitar* (vale por 10 min).\n\n💸 Sem advogado, os dois perdem 20% da carteira.\n💼 Com um *advogado* (/loja), dá para divorciar sem o aceite.`, { mentions: [ctx.sender, ex] });
+        }
+      }
       db.updateUser(ctx.sender, u => { if (hasLawyer) u.inventory.advogado--; else u.wallet *= 0.8; u.spouse = null; });
       db.updateUser(ex, u => { if (!hasLawyer) u.wallet *= 0.8; u.spouse = null; });
       return ctx.reply(`📜 *DIVÓRCIO CONCLUÍDO*\n\n${ctx.tag(ctx.sender)} e ${ctx.tag(ex)} não são mais casados. 💔${hasLawyer ? '\n💼 _O advogado resolveu tudo._' : ''}`, { mentions: [ctx.sender, ex] });

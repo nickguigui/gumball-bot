@@ -1,6 +1,6 @@
 // Downloads (yt-dlp) e letras de musica.
 import * as yt from '../lib/ytdlp.js';
-import { getJson, http, UserError } from '../lib/http.js';
+import { getJson, getText, getBuffer, http, UserError } from '../lib/http.js';
 import { config } from '../config.js';
 import { duration } from '../lib/text.js';
 
@@ -15,11 +15,30 @@ async function resolve(ctx, usage) {
   if (!v) throw new UserError('Nada encontrado no YouTube.');
   return v;
 }
+// Depois de baixar por link num grupo, apaga a mensagem com o link (grupo limpo, sem divulgacao de plataforma)
+async function limparLink(ctx) {
+  if (!ctx.jid?.endsWith('@g.us') || !/https?:\/\//i.test(ctx.body || '')) return;
+  if (await ctx.botIsAdmin().catch(() => false)) await ctx.sock.sendMessage(ctx.jid, { delete: ctx.m.key }).catch(() => {});
+}
+// Spotify: titulo, artistas e capa pela pagina de "embed" publica da faixa; o audio vem do YouTube
+async function spotifyFaixa(url) {
+  const id = (url.match(/track\/([A-Za-z0-9]{22})/) || [])[1];
+  if (!id) throw new UserError('🎵 Mande o link de uma *música* do Spotify (open.spotify.com/track/...). Álbuns e playlists ainda não.');
+  const html = await getText(`https://open.spotify.com/embed/track/${id}`, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124 Safari/537.36' } });
+  const js = s => { try { return JSON.parse(`"${s}"`); } catch { return s; } };
+  const titulo = js((html.match(/"title":"((?:[^"\\]|\\.)*)"/) || [])[1] || '');
+  const bloco = (html.match(/"artists":\[(.*?)\]/) || [])[1] || '';
+  const artistas = [...bloco.matchAll(/"name":"((?:[^"\\]|\\.)*)"/g)].map(m => js(m[1]));
+  const capa = (html.match(/"url":"(https:\/\/image-cdn[^"]+?)"/) || [])[1];
+  if (!titulo) throw new UserError('Não consegui ler essa música do Spotify. Confira o link.');
+  return { titulo, artista: artistas.join(', '), capa };
+}
 async function playAudio(ctx) {
   const v = await resolve(ctx, '🎵 *Uso:* /play <nome da música ou link>');
   await ctx.reply('🚀 *Pega a pipoca!* Já tô preparando seu som na qualidade máxima!');
   const { buffer } = await yt.audio(v.url);
   await ctx.audio(buffer, 'audio/mpeg');
+  await limparLink(ctx);
 }
 
 // ---------- letras ----------
@@ -113,20 +132,51 @@ export const commands = [
       await ctx.reply('🎬 *Baixando o vídeo...* Aguenta aí! ⏳');
       const { buffer } = await yt.video(v.url);
       await ctx.video(buffer, v.title ? `🎬 *${v.title}*` : '');
+      await limparLink(ctx);
     },
   },
-  ...[['tkk', 'TikTok', '🎵'], ['insta', 'Instagram', '📸'], ['face', 'Facebook', '📘'], ['pin', 'Pinterest', '📌'], ['baixar', 'TikTok, Insta, X, Kwai...', '⬇️']].map(([name, site, emoji]) => ({
+  {
+    name: 'spotify', category: CAT, react: '🎧', done: '✅', run: async ctx => {
+      const q = (ctx.q || ctx.quoted?.text || '').trim();
+      if (!q) return ctx.reply('🎧 *Uso:* /spotify <link da música no Spotify ou nome>');
+      const link = (q.match(/https?:\/\/\S*spotify\.com\S*/) || [])[0];
+      const f = link ? await spotifyFaixa(link) : null;
+      const busca = f ? `${f.artista} ${f.titulo}` : q;
+      const [v] = await yt.search(`${busca} audio`, 1); if (!v) throw new UserError('Não achei essa música para baixar.');
+      const info = `🎧 *${f?.titulo || v.title}*\n👤 ${f?.artista || v.channel || ''}`;
+      const capa = f?.capa ? await getBuffer(f.capa).catch(() => null) : null;
+      if (capa) await ctx.image(capa, info); else await ctx.reply(info);
+      const { buffer } = await yt.audio(v.url);
+      await ctx.audio(buffer, 'audio/mpeg');
+      await limparLink(ctx);
+    },
+  },
+  {
+    name: 'soundcloud', aliases: ['sc'], category: CAT, react: '☁️', done: '✅', run: async ctx => {
+      const q = (ctx.q || ctx.quoted?.text || '').trim();
+      if (!q) return ctx.reply('☁️ *Uso:* /soundcloud <link ou nome da música>');
+      const link = (q.match(/https?:\/\/\S*soundcloud\.com\S*/) || [])[0];
+      const i = await yt.info(link || `scsearch1:${q}`).catch(() => null);
+      const alvo = link || i?.webpage_url || i?.url; if (!alvo) throw new UserError('Não achei essa música no SoundCloud.');
+      await ctx.reply(`☁️ *${i?.title || 'SoundCloud'}*${i?.uploader ? `\n👤 ${i.uploader}` : ''}${i?.duration ? `\n⏱️ ${fmtDur(i.duration)}` : ''}`);
+      const { buffer } = await yt.audio(alvo);
+      await ctx.audio(buffer, 'audio/mpeg');
+      await limparLink(ctx);
+    },
+  },
+  ...[['tkk', 'TikTok', '🎵'], ['insta', 'Instagram', '📸'], ['face', 'Facebook', '📘'], ['pin', 'Pinterest', '📌'], ['kwai', 'Kwai', '🎬'], ['pinvideo', 'Pinterest (vídeo)', '📌'], ['baixar', 'TikTok, Insta, X, Kwai...', '⬇️']].map(([name, site, emoji]) => ({
     name, category: name === 'baixar' ? EXT : CAT, react: emoji, done: '✅', run: async ctx => {
       const url = (ctx.q.match(/https?:\/\/\S+/) || ctx.quoted?.text?.match(/https?:\/\/\S+/) || [])[0];
       if (!url) return ctx.reply(`${emoji} *Uso:* /${name} <link do ${site}>`);
       await ctx.reply(`${emoji} *Baixando do ${site}...* ⏳`);
       const { buffer, ext } = await yt.any(url);
-      if (/^(jpe?g|png|webp)$/.test(ext)) return ctx.image(buffer, `${emoji} *Download concluído!*`);
-      return ctx.video(buffer, `${emoji} *Download concluído!*`);
+      if (/^(jpe?g|png|webp)$/.test(ext)) { if (name === 'pinvideo') throw new UserError('Esse pin é uma imagem, não um vídeo. Use */pin* para imagens.'); await ctx.image(buffer, `${emoji} *Download concluído!*`); }
+      else await ctx.video(buffer, `${emoji} *Download concluído!*`);
+      await limparLink(ctx);
     },
   })),
   {
-    name: 'ytsearch', category: EXT, react: '🔎', run: async ctx => {
+    name: 'ytsearch', aliases: ['buscayt'], category: EXT, react: '🔎', run: async ctx => {
       if (!ctx.q) return ctx.reply('🔎 *Uso:* /ytsearch <termo>');
       const r = await yt.search(ctx.q, 6);
       return ctx.reply(`🔎 *RESULTADOS NO YOUTUBE*\n\n${r.map((v, i) => `*${i + 1}.* ${v.title}\n⏱️ ${fmtDur(v.duration)} • 📺 ${v.channel || '?'}\n🔗 ${v.url}`).join('\n\n')}\n\n💡 _Baixe com /play <link>_`);

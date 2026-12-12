@@ -18,12 +18,25 @@ const onoff = (ctx, key, label, extra = '') => {
 };
 const hhmm = s => /^([01]?\d|2[0-3]):[0-5]\d$/.test(s || '');
 
+// antis por tipo de mensagem: ligam/desligam o tipo na lista que o filtro usa (a mesma do /anti e do painel)
+const TIPO_ANTIS = {
+  antifoto: ['imagem', 'Antifoto'], antiaudio: ['audio', 'Antiáudio'], antivideo: ['video', 'Antivídeo'], antisticker: ['figurinha', 'Antifigurinha'], antidocumento: ['documento', 'Antidocumento'],
+  antiloc: ['localizacao', 'Antilocalização'], anticontato: ['contato', 'Anticontato'],
+  antistatus: ['status', 'Antistatus', '📵 Quem postar um status marcando este grupo tem a mensagem apagada e leva advertência.'],
+  antipay: ['pagamento', 'Antipay', '💳 Quem mandar cobrança ou pedido de pagamento pelo WhatsApp é removido na hora.'],
+};
+function onoffTipo(ctx, name, tipo, label, extra) {
+  const s = ctx.group.settings; const cur = (s.antiTypes || []).includes(tipo) || !!s[name];
+  const arg = (ctx.args[0] || '').toLowerCase(); const val = arg === 'on' || arg === '1' ? true : arg === 'off' || arg === '0' ? false : !cur;
+  set(ctx, st => { st.antiTypes = val ? [...new Set([...(st.antiTypes || []), tipo])] : (st.antiTypes || []).filter(x => x !== tipo); delete st[name]; });
+  return ctx.reply(`${val ? '✅' : '❌'} *${label}* ${val ? 'ativado' : 'desativado'} neste grupo.${extra && val ? `\n\n${extra}` : ''}`);
+}
 const ANTIS = {
-  antilink: 'Antilink', antifoto: 'Antifoto', antiaudio: 'Antiáudio', antivideo: 'Antivídeo', antisticker: 'Antifigurinha', antidocumento: 'Antidocumento',
-  antiloc: 'Antilocalização', anticontato: 'Anticontato', antispam: 'Antispam', antiflood: 'Antiflood', antifake: 'Antifake (só +55)', captcha: 'Captcha de entrada', autosticker: 'Autofigurinha',
+  antilink: 'Antilink', antispam: 'Antispam', antiflood: 'Antiflood', antifake: 'Antifake (só +55)', captcha: 'Captcha de entrada', autosticker: 'Autofigurinha',
 };
 
 export const commands = [
+  ...Object.entries(TIPO_ANTIS).map(([name, [tipo, label, extra]]) => ({ name, category: S, react: '🛡️', ...A, botAdmin: true, run: ctx => onoffTipo(ctx, name, tipo, label, extra) })),
   ...Object.entries(ANTIS).map(([name, label]) => ({ name, category: S, react: '🛡️', ...A, botAdmin: name !== 'autosticker', run: ctx => onoff(ctx, name, label, name === 'antilink' ? '💡 Libere sites com */permlink youtube.com*' : '') })),
   {
     name: 'antipalavra', category: S, react: '🤬', ...A, run: ctx => {

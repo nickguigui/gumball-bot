@@ -21,6 +21,8 @@ function applyInterest(u) {
   return 0;
 }
 const toVault = (gjid, v) => db.updateGroup(gjid, g => { g.vault = +(g.vault + v).toFixed(2); });
+// extrato: ultimas movimentacoes de cada pessoa (carteira <-> banco e pix)
+function registrar(u, tipo, valor, quem) { u.extrato = [{ em: Date.now(), tipo, valor, quem: quem || null }, ...(u.extrato || [])].slice(0, 20); }
 function parseAmount(arg, max) {
   if (!arg) return NaN;
   if (/^(tudo|all|max)$/i.test(arg)) return max;
@@ -124,15 +126,24 @@ ${gain ? `\n🎉 *RENDIMENTO APLICADO!*\n📈 Sua poupança rendeu *+${money(gai
     },
   },
   ...[['depositar', 'wallet', 'bank', '🏦', 'DEPÓSITO REALIZADO'], ['retirar', 'bank', 'wallet', '💸', 'SAQUE REALIZADO']].map(([name, from, to, emoji, title]) => ({
-    name, category: CAT, react: emoji, run: ctx => {
+    name, aliases: name === 'retirar' ? ['sacar', 'saque'] : ['deposito'], category: CAT, react: emoji, run: ctx => {
       const u = ctx.user; applyInterest(u);
       const v = parseAmount(ctx.args[0], u[from]);
       if (!(v > 0)) return ctx.reply(`${emoji} *Uso:* /${name} <valor> ou /${name} tudo`);
       if (v > u[from]) return ctx.reply(`❌ *Saldo insuficiente!* Você tem ${money(u[from])} ${from === 'wallet' ? 'na carteira' : 'no banco'}.`);
-      u[from] = +(u[from] - v).toFixed(2); u[to] = +(u[to] + v).toFixed(2); db.saveUser(u);
+      u[from] = +(u[from] - v).toFixed(2); u[to] = +(u[to] + v).toFixed(2); registrar(u, name === 'depositar' ? 'deposito' : 'saque', v); db.saveUser(u);
       return ctx.reply(`${emoji} *${title}*\n\n💵 *Valor:* ${money(v)}\n👛 *Carteira:* ${money(u.wallet)}\n🔒 *Banco:* ${money(u.bank)}`);
     },
   })),
+  {
+    name: 'extrato', category: CAT, react: '🧾', run: ctx => {
+      const u = ctx.user; const l = u.extrato || [];
+      const T = { deposito: ['🏦', 'Depósito no banco', '→'], saque: ['💸', 'Saque do banco', '←'], 'pix-enviado': ['📤', 'Pix enviado', '-'], 'pix-recebido': ['📥', 'Pix recebido', '+'] };
+      const data = t => new Date(t).toLocaleString('pt-BR', { timeZone: config.timezone, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      const linhas = l.slice(0, 12).map(x => { const [e, nome, s] = T[x.tipo] || ['•', x.tipo, '']; return `${e} *${nome}* ${s}${money(x.valor)}${x.quem ? ` ${x.tipo === 'pix-enviado' ? 'para' : 'de'} ${ctx.tag(x.quem)}` : ''}\n   _${data(x.em)}_`; });
+      return ctx.reply(`🧾 *EXTRATO* · ${u.name || ctx.pushName || 'Você'}\n\n👛 *Carteira:* ${money(u.wallet)}\n🔒 *Banco:* ${money(u.bank)}\n\n${linhas.length ? linhas.join('\n') : '_Nenhuma movimentação ainda. Use /depositar, /sacar ou /pix._'}`, { mentions: l.slice(0, 12).map(x => x.quem).filter(Boolean) });
+    },
+  },
   {
     name: 'perfil', category: CAT, react: '👑', run: async ctx => {
       const alvo = ctx.target(); const u = db.user(alvo); applyInterest(u); db.saveUser(u);
@@ -255,13 +266,13 @@ ${gain ? `\n🎉 *RENDIMENTO APLICADO!*\n📈 Sua poupança rendeu *+${money(gai
     },
   },
   {
-    name: 'pix', category: CAT, react: '💸', run: ctx => {
+    name: 'pix', aliases: ['transferir', 'transferencia'], category: CAT, react: '💸', run: ctx => {
       const to = ctx.mentions[0] || ctx.quoted?.sender; const v = parseAmount(ctx.args.find(a => /^\d/.test(a)), 0);
       if (!to || !(v > 0)) return ctx.reply('💸 *Uso:* /pix @pessoa <valor>');
       if (to === ctx.sender) return ctx.reply('🤨 Mandar pix pra você mesmo?');
       const u = ctx.user; if (u.wallet < v) return ctx.reply(`❌ Saldo insuficiente (${money(u.wallet)}).`);
-      u.wallet = +(u.wallet - v).toFixed(2); db.saveUser(u);
-      db.updateUser(to, t => { t.wallet = +(t.wallet + v).toFixed(2); });
+      u.wallet = +(u.wallet - v).toFixed(2); registrar(u, 'pix-enviado', v, to); db.saveUser(u);
+      db.updateUser(to, t => { t.wallet = +(t.wallet + v).toFixed(2); registrar(t, 'pix-recebido', v, ctx.sender); });
       return ctx.reply(`💸 *PIX ENVIADO!*\n\n📤 *De:* ${ctx.tag(ctx.sender)}\n📥 *Para:* ${ctx.tag(to)}\n💵 *Valor:* ${money(v)}\n🧾 _Comprovante #${Date.now().toString(36).toUpperCase()}_`, { mentions: [ctx.sender, to] });
     },
   },

@@ -193,9 +193,10 @@ export const commands = [
       const a = db.user(ctx.sender), b = db.user(op);
       if (v && (a.wallet < v || b.wallet < v)) return ctx.reply('❌ Os dois precisam ter o valor da aposta na carteira.');
       const hpA = rand(40, 100), hpB = rand(40, 100); const winner = hpA === hpB ? pick([ctx.sender, op]) : hpA > hpB ? ctx.sender : op; const loser = winner === ctx.sender ? op : ctx.sender;
-      if (v) { db.updateUser(winner, u => { u.wallet += v; }); db.updateUser(loser, u => { u.wallet -= v; }); }
+      const xp = rand(10, 25);
+      db.updateUser(winner, u => { u.xp += xp; if (v) u.wallet += v; }); if (v) db.updateUser(loser, u => { u.wallet -= v; });
       const golpes = ['desferiu um chute giratório', 'acertou um soco no queixo', 'usou um golpe secreto', 'lançou um kamehameha caseiro', 'deu uma voadora'];
-      return ctx.reply(`⚔️ *DUELO!*\n\n${ctx.tag(ctx.sender)} (${hpA} HP) vs ${ctx.tag(op)} (${hpB} HP)\n\n💥 ${ctx.tag(winner)} ${pick(golpes)}!\n\n🏆 *Vencedor:* ${ctx.tag(winner)}${v ? `\n💰 Levou ${money(v)} de ${ctx.tag(loser)}` : ''}`, { mentions: [ctx.sender, op] });
+      return ctx.reply(`⚔️ *DUELO!*\n\n${ctx.tag(ctx.sender)} (${hpA} HP) vs ${ctx.tag(op)} (${hpB} HP)\n\n💥 ${ctx.tag(winner)} ${pick(golpes)}!\n\n🏆 *Vencedor:* ${ctx.tag(winner)} (+${xp} XP)${v ? `\n💰 Levou ${money(v)} de ${ctx.tag(loser)}` : ''}`, { mentions: [ctx.sender, op] });
     },
   },
   {

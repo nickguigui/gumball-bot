@@ -1,5 +1,5 @@
 {
- "total": 357,
+ "total": 377,
  "categories": [
   {
    "cat": "🤝 SUPORTE DO BOT",
@@ -51,6 +51,9 @@
    "cmds": [
     "promocoes",
     "promo",
+    "cupom",
+    "esgotou",
+    "cupons",
     "afiliado",
     "afiliados",
     "comoafiliar",
@@ -85,11 +88,16 @@
     "play2",
     "ytmp4",
     "playvideo",
+    "spotify",
+    "soundcloud",
     "ytsearch",
+    "buscayt",
     "baixar",
     "insta",
     "face",
     "pin",
+    "pinvideo",
+    "kwai",
     "lyrics"
    ]
   },
@@ -123,6 +131,8 @@
    "cat": "🧰 UTILITÁRIOS",
    "cmds": [
     "gpt",
+    "nome",
+    "fake",
     "ping",
     "admins",
     "linkgp",
@@ -180,6 +190,9 @@
     "banco",
     "depositar",
     "retirar",
+    "sacar",
+    "extrato",
+    "transferir",
     "vender",
     "raspadinha",
     "perfil",
@@ -202,6 +215,8 @@
     "piada",
     "tapa",
     "ship",
+    "shipcard",
+    "amizade",
     "chance",
     "casal",
     "sorteio",
@@ -421,6 +436,8 @@
     "antidocumento",
     "antiloc",
     "anticontato",
+    "antistatus",
+    "antipay",
     "antiapagar",
     "antieditar",
     "captcha",

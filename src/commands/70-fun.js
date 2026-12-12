@@ -1,5 +1,7 @@
 // Brincadeiras: metricas (%), acoes (autor -> alvo), sorteios de itens e extras.
-import { bar, rand, pick, dateBR } from '../lib/text.js';
+import { bar, rand, pick, dateBR, numId } from '../lib/text.js';
+import sharp from 'sharp';
+import { getBuffer } from '../lib/http.js';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import * as C from '../data/content.js';
@@ -141,7 +143,56 @@ const VEREDITOS = [
 ];
 const veredito = p => pick([...VEREDITOS].reverse().find(([min]) => p >= min)[1]);
 
+// ---------- cards de casal e de amizade (imagem com as fotos de perfil) ----------
+const xml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+async function fotoRedonda(ctx, jid, cor) {
+  let img; try { img = await getBuffer(await ctx.sock.profilePictureUrl(jid, 'image'), { timeout: 10000 }); } catch { img = null; }
+  const base = img ? sharp(img).resize(240, 240, { fit: 'cover' })
+    : sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="${cor}"/><text x="120" y="150" font-family="sans-serif" font-size="96" font-weight="700" text-anchor="middle" fill="#fff">${xml(((db.user(jid).name || '?').trim()[0] || '?').toUpperCase())}</text></svg>`));
+  return base.composite([{ input: Buffer.from('<svg width="240" height="240"><circle cx="120" cy="120" r="120"/></svg>'), blend: 'dest-in' }]).png().toBuffer();
+}
+const nomeDe = j => (db.user(j).name || '').trim().slice(0, 18) || `+${numId(j)}`;
+async function card(ctx, a, b, p, { titulo, c1, c2, simbolo, frase }) {
+  const W = 900, H = 460;
+  const coracao = 'M0,-28 C-22,-62 -78,-50 -78,-6 C-78,34 -30,58 0,86 C30,58 78,34 78,-6 C78,-50 22,-62 0,-28 Z';
+  const estrela = 'M0,-80 L22,-26 L80,-24 L34,12 L50,70 L0,36 L-50,70 L-34,12 L-80,-24 L-22,-26 Z';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs>
+    <rect width="${W}" height="${H}" rx="36" fill="url(#g)"/>
+    <text x="450" y="70" font-family="sans-serif" font-size="44" font-weight="800" fill="#fff" text-anchor="middle">${xml(titulo)}</text>
+    <circle cx="190" cy="220" r="128" fill="#fff" opacity=".9"/><circle cx="710" cy="220" r="128" fill="#fff" opacity=".9"/>
+    <g transform="translate(450 205) scale(1.55)"><path d="${simbolo === 'estrela' ? estrela : coracao}" fill="#fff"/></g>
+    <text x="450" y="228" font-family="sans-serif" font-size="40" font-weight="900" fill="${c2}" text-anchor="middle">${p}%</text>
+    <text x="190" y="388" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff" text-anchor="middle">${xml(nomeDe(a))}</text>
+    <text x="710" y="388" font-family="sans-serif" font-size="30" font-weight="700" fill="#fff" text-anchor="middle">${xml(nomeDe(b))}</text>
+    <rect x="250" y="408" width="400" height="18" rx="9" fill="#ffffff55"/><rect x="250" y="408" width="${4 * p}" height="18" rx="9" fill="#fff"/>
+  </svg>`;
+  const [fa, fb] = await Promise.all([fotoRedonda(ctx, a, c1), fotoRedonda(ctx, b, c2)]);
+  const img = await sharp(Buffer.from(svg)).composite([{ input: fa, left: 70, top: 100 }, { input: fb, left: 590, top: 100 }]).jpeg({ quality: 88 }).toBuffer();
+  return ctx.image(img, `${titulo}\n\n${ctx.tag(a)} ${simbolo === 'estrela' ? '🤝' : '❤️'} ${ctx.tag(b)}\n*${p}%* — _${frase}_`, [a, b]);
+}
+// mesma dupla = mesmo resultado no dia (nao da para ficar rolando ate dar 100%)
+const pctDia = (a, b, sal) => { const k = [numId(a), numId(b)].sort().join(':') + sal + new Date().toISOString().slice(0, 10); let h = 0; for (const ch of k) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h % 101; };
+
 export const commands = [
+  {
+    name: 'shipcard', aliases: ['cardcasal'], category: CAT, react: '💘', run: async ctx => {
+      let [a, b] = ctx.mentions; if (!a && ctx.quoted?.sender) a = ctx.quoted.sender;
+      if (!a) return ctx.reply('💘 *Uso:* /shipcard @pessoa1 @pessoa2 (ou só @pessoa para você + ela)');
+      if (!b) { b = a; a = ctx.sender; }
+      const p = pctDia(a, b, 'ship');
+      return card(ctx, a, b, p, { titulo: 'SHIP DO DIA', c1: '#ff4f8b', c2: '#b0135a', simbolo: 'coracao', frase: p > 80 ? 'casal perfeito, já marca o casamento 💍' : p > 60 ? 'tem química aí 🔥' : p > 40 ? 'pode dar certo com esforço 🤔' : p > 20 ? 'melhor ficar na amizade 😅' : 'nem com reza brava 💀' });
+    },
+  },
+  {
+    name: 'amizade', aliases: ['cardamizade', 'bff'], category: CAT, react: '🤝', run: async ctx => {
+      let [a, b] = ctx.mentions; if (!a && ctx.quoted?.sender) a = ctx.quoted.sender;
+      if (!a) return ctx.reply('🤝 *Uso:* /amizade @pessoa1 @pessoa2 (ou só @pessoa para você + ela)');
+      if (!b) { b = a; a = ctx.sender; }
+      const p = pctDia(a, b, 'bff');
+      return card(ctx, a, b, p, { titulo: 'NÍVEL DE AMIZADE', c1: '#3aa0ff', c2: '#2445c8', simbolo: 'estrela', frase: p > 80 ? 'melhores amigos pra sempre 🫶' : p > 60 ? 'amizade firme, confia 💪' : p > 40 ? 'amigos de rolê 🍕' : p > 20 ? 'colegas, só isso 😐' : 'mal se conhecem 👀' });
+    },
+  },
   ...Object.keys(METRICS).map(metric),
   ...Object.keys(ACTIONS).map(action),
   ...Object.keys(PICKS).map(pickCmd),

@@ -101,6 +101,20 @@ async function cotacoes() {
 
 export const commands = [
   {
+    // significado do nome (IA) + quantas pessoas tem esse nome no Brasil (Censo do IBGE)
+    name: 'nome', aliases: ['significadonome'], category: CAT, react: '📛', done: '✅', run: async ctx => {
+      const nome = (ctx.q || '').trim().split(/\s+/)[0]?.replace(/[^\p{L}'-]/gu, '');
+      if (!nome) return ctx.reply('📛 *Uso:* /nome <nome>\nEx.: */nome Nicolas*');
+      const ibge = await getJson(`https://servicodados.ibge.gov.br/api/v2/censos/nomes/${encodeURIComponent(nome.normalize('NFD').replace(/[̀-ͯ]/g, ''))}`, { timeout: 15000 }).catch(() => null);
+      const res = ibge?.[0]?.res || [];
+      const total = res.reduce((a, r) => a + (r.frequencia || 0), 0);
+      const pico = res.slice().sort((a, b) => b.frequencia - a.frequencia)[0];
+      const decada = p => { const m = String(p || '').match(/\d{4}/g) || []; return m.length > 1 ? `${m[0]}–${+m[1] - 1}` : m.length ? `antes de ${m[0]}` : '?'; };
+      const sig = await chat(`Qual o significado e a origem do nome "${nome}"? Responda em 2 ou 3 frases curtas, sem inventar: se não souber, diga que a origem é incerta.`, 'Você explica significado e origem de nomes próprios, em português do Brasil, de forma curta e correta.').catch(() => null);
+      return ctx.reply(`📛 *${nome[0].toUpperCase()}${nome.slice(1).toLowerCase()}*\n\n📖 ${sig || '_Não consegui buscar o significado agora._'}${total ? `\n\n🇧🇷 *No Brasil (Censo IBGE):* ${total.toLocaleString('pt-BR')} pessoas registradas até 2010\n📈 Mais popular entre quem nasceu em *${decada(pico?.periodo)}*` : '\n\n🇧🇷 _O IBGE não tem registro desse nome._'}`);
+    },
+  },
+  {
     name: 'gpt', category: CAT, react: '🧠', done: '✅', run: async ctx => {
       if (!ctx.q) return ctx.reply(`\n        _Sua assistente virtual_\n\n        ⚙️ *Como Usar:*\n        • Utilize o comando seguido da sua dúvida ou instrução.\n        • \`/gpt [sua pergunta]\`\n\n        💡 *Exemplo:* _/gpt como fazer vitamina de banana, sem a banana, sem o leite, sem o liquidificador_`);
       const text = await chat(ctx.q);
